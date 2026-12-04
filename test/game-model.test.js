@@ -6,6 +6,8 @@ import { gunzipSync } from 'node:zlib';
 import * as THREE from 'three';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { BusLoopGame } from '../src/game-model.js';
+import { isDragonAccelerationLocked, isDragonModeEnabled } from '../src/dragon-mode.js';
+import { getReachableStageArt } from '../src/playable-inline-assets.js';
 import { ACTIVE_LEVEL } from '../src/generated-active-level.js';
 import { COLORS, LEVEL_1, setActiveLevel } from '../src/level-data.js';
 import { LEVEL_CATALOG } from '../src/level-catalog.js';
@@ -1021,6 +1023,63 @@ test('side queue passengers keep Unity entering-belt motion metadata', () => {
     assert.equal(slot.entryMotion.startedAt <= game.time, true);
     assert.equal(slot.entryMotion.initialFill, true);
   }
+});
+
+test('dragon toggle preserves legacy Footage11 and exports the active track art', () => {
+  const tuning = { ...SCENE_TUNING, conveyorLayout: { selected: 'dualQueue2' } };
+  assert.equal(isDragonModeEnabled(tuning), false);
+  assert.equal(isDragonModeEnabled(tuning, 'footage11'), true);
+  assert.equal(isDragonAccelerationLocked(tuning, 'footage11'), true);
+  tuning.dragonMode = { ...tuning.dragonMode, enabled: 1 };
+  assert.deepEqual(getReachableStageArt(tuning, [{ scene: { conveyorLayout: 'footage10' } }]).conveyorLayouts, ['footage11']);
+  tuning.dragonMode.enabled = 0;
+  assert.equal(isDragonModeEnabled(tuning, 'footage11'), false);
+  assert.deepEqual(getReachableStageArt(tuning).conveyorLayouts, ['dualQueue2']);
+});
+
+function createDragonGame(colors, settings = {}) {
+  const game = new BusLoopGame({ ...LEVEL_1, passengerQueues: [colors] });
+  game.initializeQueues([0], 0.2, [], 1, {
+    directEntrance: true,
+    capacity: 10,
+    resetSlots: true,
+    tailQueue: {
+      percentUnit: 'percent', initialHeadPercent: 60, rowSpacing: 0.2,
+      passengerSpeed: 0.25, retreatSpeed: 1, warningStartPercent: 1, ...settings
+    }
+  });
+  return game;
+}
+
+test('dragon boarding prioritizes the closest matching row and pulls the head back', () => {
+  const game = createDragonGame([5, 0, 0, 5, 0]);
+  const vehicle = game.vehicles.find((car) => car.colorIndex === 0);
+  vehicle.state = 'at-spot';
+  vehicle.spotIndex = 0;
+  game.spots[0].vehicleId = vehicle.id;
+  game.update(0.04);
+  assert.equal(game.boardingEvents.length, 1);
+  assert.ok(Math.abs(game.boardingEvents[0].progress - 0.41) < 1e-8);
+  assert.equal(game.getRemainingGroups(), 4);
+  const head = game.slots[0];
+  const headBeforeRetreat = head.progress;
+  const rearBeforeRetreat = game.slots[2].progress;
+  game.update(0.04);
+  assert.ok(head.progress < headBeforeRetreat);
+  assert.equal(game.slots[2].progress, rearBeforeRetreat);
+  assert.ok(game.q37Danger > 0);
+});
+
+test('dragon fails when the head reaches the end without wrapping, with Retry able to reseed', () => {
+  const game = createDragonGame([5, 0, 5, 0, 5, 0], { initialHeadPercent: 90, passengerSpeed: 1 });
+  for (let index = 0; index < 4 && game.status === 'playing'; index += 1) game.update(0.05);
+  assert.equal(game.status, 'lost');
+  assert.equal(game.lastEvent.reason, 'q37-pit');
+  assert.equal(game.slots[0].progress, 1);
+  assert.equal(game.getRemainingGroups(), 6);
+  const freshGame = createDragonGame([5, 0, 5, 0, 5, 0], { initialHeadPercent: 1 });
+  assert.equal(freshGame.slots[0].progress, 0.01);
+  assert.equal(freshGame.getRemainingGroups(), 6);
 });
 
 test('post-initial-fill passengers still carry entrance motion metadata', () => {
@@ -3401,14 +3460,14 @@ function resultCardFixture({ retryEnabled = 0, failed = true, replay = false } =
   };
   const retry = {}, cta = {}, storeCalls = [];
   const create = new Function('gameOverOverlay', 'gameOverRetryButton', 'ctaButton', 'SCENE_TUNING',
-    'resolveBrandingCopy', 'InstallFullGame', `
+    'resolveBrandingCopy', 'InstallFullGame', 'isReplayEndCardEnabled', `
       let gameOverActive = true;
       ${mainSource.slice(start, end)}
       return { syncResultInteraction, handleResultActivation,
         setActive(value) { gameOverActive = value; syncResultInteraction(); } };
     `);
   const controller = create(overlay, retry, cta, { gameOver: { retryEnabled }, superBoost: { enabled: replay ? 1 : 0 } },
-    () => ({ ctaLabel: 'Download' }), () => storeCalls.push('store'));
+    () => ({ ctaLabel: 'Download' }), () => storeCalls.push('store'), () => replay);
   controller.syncResultInteraction();
   const event = (type = 'click', key) => ({ type, key, prevented: false, stopped: false,
     preventDefault() { this.prevented = true; }, stopPropagation() { this.stopped = true; } });

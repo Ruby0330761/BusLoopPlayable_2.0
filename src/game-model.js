@@ -73,12 +73,15 @@ function readPercent(value, fallback) {
 // Returns null when the track is an ordinary belt, so callers can branch on it.
 function normalizeTailQueueConfig(config) {
   if (!config || !Number(config.enabled ?? 1)) return null;
+  const toFraction = (value, fallback) => config.percentUnit === 'percent'
+    ? clampPercent(value ?? fallback * 100, fallback * 100, 0, 99) / 100
+    : readPercent(value ?? fallback, fallback);
   return {
     rowSpacing: clampPercent(config.rowSpacing ?? TAIL_QUEUE_DEFAULTS.rowSpacing, 0.2, 0.12, 0.8),
     speed: clampPercent(config.passengerSpeed ?? config.speed ?? TAIL_QUEUE_DEFAULTS.speed, 0.25, 0.01, 3),
     retreatSpeed: clampPercent(config.retreatSpeed ?? TAIL_QUEUE_DEFAULTS.retreatSpeed, 0.9, 0.01, 6),
-    initialHeadPercent: readPercent(config.initialHeadPercent, TAIL_QUEUE_DEFAULTS.initialHeadPercent),
-    warningPercent: readPercent(
+    initialHeadPercent: toFraction(config.initialHeadPercent, TAIL_QUEUE_DEFAULTS.initialHeadPercent),
+    warningPercent: toFraction(
       config.warningPercent ?? config.warningStartPercent,
       TAIL_QUEUE_DEFAULTS.warningPercent
     ),
@@ -780,8 +783,6 @@ export class BusLoopGame {
     // slots on a belt. That is what makes the pit lethal: nobody boards from a
     // slot ring, the column just advances until its head reaches the hole.
     this.tailQueue = normalizeTailQueueConfig(conveyorConfig.tailQueue);
-    this.tailHeadProgress = this.tailQueue ? this.tailQueue.initialHeadPercent : 0;
-    this.q37Danger = 0;
     this.queueSpacing = Math.max(0.01, queueSpacing ?? this.level.passengerQueue?.spacing ?? 0.4);
     this.conveyorPathLength = Math.max(0.0001, conveyorPathLength ?? this.conveyorPathLength ?? 1);
     this.queueAvailableLengths = authoredQueues.map((_, index) => Math.max(
@@ -806,7 +807,8 @@ export class BusLoopGame {
     this.sourceQueues = remainingQueues.map((queue, index) => (
       queue.slice(this.queues[index]?.length ?? 0)
     ));
-    if (conveyorCapacityChanged || conveyorConfig.resetSlots) {
+    const needsTailQueueSeed = this.tailQueue && this.time === 0 && this.slots.every((slot) => slot.colorIndex === null);
+    if (conveyorCapacityChanged || conveyorConfig.resetSlots || needsTailQueueSeed) {
       this.initialFillActive = true;
       this.initialFilledSlotIndices.clear();
       this.slots = Array.from({ length: this.conveyorCapacity }, (_, index) => ({
@@ -817,7 +819,12 @@ export class BusLoopGame {
         entryIndex: null,
         entryMotion: null
       }));
-      if (directEntrance && conveyorConfig.initiallyFull) {
+      this.tailQueueRetreat = null;
+      this.q37Danger = 0;
+      if (this.tailQueue) {
+        this.initialFillActive = false;
+        this.seedTailQueue(remainingQueues[0]);
+      } else if (directEntrance && conveyorConfig.initiallyFull) {
         this.initialFillActive = false;
         for (let index = this.slots.length - 1; index >= 0; index -= 1) {
           const slot = this.slots[index];
@@ -1650,6 +1657,77 @@ export class BusLoopGame {
 
     this.updateQueues(delta);
 
+    if (this.tailQueue) changed = this.updateTailQueue(movementDelta) || changed;
+    else changed = this.updateConveyorSlots(movementDelta) || changed;
+
+    const boardingSlots = this.slots
+      .filter((slot) => slot.colorIndex !== null && (this.tailQueue
+        ? !this.tailQueueRetreat && !slot.entryMotion
+        : this.inExitRange(slot.progress)))
+      .sort((a, b) => this.tailQueue
+        ? b.progress - a.progress
+        : wrap01(b.progress - this.exitStart) - wrap01(a.progress - this.exitStart));
+    for (const slot of boardingSlots) {
+      if (this.time + 1e-9 < this.nextBoardingRowAt) break;
+      const vehicle = this.findBoardableVehicle(slot.colorIndex);
+      if (!vehicle) continue;
+      const colorIndex = slot.colorIndex;
+      const timing = getBoardingRowTiming(SCENE_TUNING.passengers, this.level.groupSize);
+      this.boardingEvents.push({
+        id: ++this.boardingEventId,
+        vehicleId: vehicle.id,
+        spotIndex: vehicle.spotIndex,
+        colorIndex,
+        slotIndex: slot.index,
+        progress: slot.progress,
+        startedAt: this.time,
+        passengerInterval: timing.passengerInterval
+      });
+      this.nextBoardingRowAt = this.time + timing.rowInterval;
+      if (this.boardingEvents.length > 24) this.boardingEvents.shift();
+      slot.colorIndex = null;
+      slot.entryIndex = null;
+      slot.entryMotion = null;
+      vehicle.boardedGroups += 1;
+      this.lastEvent = {
+        type: 'group-boarded', vehicleId: vehicle.id, colorIndex,
+        boardedGroups: vehicle.boardedGroups
+      };
+      changed = true;
+      if (vehicle.boardedGroups >= vehicle.seats) {
+        Object.assign(vehicle, { state: 'boarding-final', motion: 0 });
+        this.lastEvent = { type: 'vehicle-boarding-final', vehicleId: vehicle.id };
+      }
+      if (this.tailQueue && this.slots.some((other) => other.colorIndex !== null && other.progress > slot.progress)) {
+        this.tailQueueRetreat = { from: slot.progress, remaining: this.tailQueue.rowSpacing / this.conveyorPathLength };
+        break;
+      }
+    }
+    if (this.tailQueue) this.updateTailQueueDanger();
+
+    const previousStatus = this.status;
+    this.checkEndState();
+    if (completedTurnVehicleIds.length > 0) {
+      this.lastEvent = {
+        ...this.lastEvent,
+        turnVehicleIds: completedTurnVehicleIds,
+        turnVehicleEventId: ++this.turnVehicleEventId
+      };
+    }
+    if (garageEvents.changed) {
+      const fallbackEvent = garageEvents.releasedVehicleIds.length > 0
+        ? { type: 'garage-release-started' }
+        : { type: 'garage-cleared' };
+      this.lastEvent = this.attachGarageEvents(
+        this.lastEvent?.type === 'reset' ? fallbackEvent : this.lastEvent,
+        garageEvents
+      );
+    }
+    if (changed || this.status !== previousStatus) this.emit();
+  }
+
+  updateConveyorSlots(movementDelta) {
+    let changed = false;
     const entryMotion = this.level.passengerEntryMotion ?? {};
     const activeConveyorSpeed = this.initialFillActive
       ? (entryMotion.passengerSpeed ?? this.level.conveyorSpeed)
@@ -1683,29 +1761,6 @@ export class BusLoopGame {
       }
     }
 
-    // A tail-queue track re-lays the occupied slots as one column after boarding
-    // has placed them. Boarding itself still runs above, so passengers reach the
-    // matte normally; only the spacing and creep differ, and the head is what
-    // eventually drops into the pit.
-    if (this.tailQueue) this.updateTailQueue(delta);
-
-    // The belt is a rigid loop: its slots keep their spacing, so a slot that
-    // reached an entrance without a passenger stops the whole loop just short of
-    // that entrance rather than sliding past it empty. Letting individual slots
-    // flow on (an earlier attempt) left the track visibly bare, because a slot
-    // that passes an entrance unfilled cannot pick anyone up until it comes all
-    // the way round again.
-    // The advance was already capped up front by limitAdvanceToWaitingEntrance,
-    // so nothing has to be rewound here. The old rewind pulled every slot back
-    // except the held one, which closed the gap between a waiting slot and its
-    // neighbour to almost nothing -- two passengers ended up drawn on top of each
-    // other, and on a looping track like catLoop that reads as a clump.
-
-    // The initial fill used to end only once every belt slot had been filled.
-    // A level whose authored queues are smaller than the belt then locked up
-    // forever: the belt could never fill, so nobody was ever allowed to reach
-    // the exit. The shipped playables treat an exhausted source as "the fill is
-    // as done as it will get", which is also what a short 3D track needs.
     const sourcesExhausted = !this.queues.some((queue) => queue.length)
       && !this.sourceQueues.some((queue) => queue.length);
     if (
@@ -1716,99 +1771,69 @@ export class BusLoopGame {
       this.initialFillActive = false;
     }
 
-    // A late-arriving car can find several matching rows already in the exit.
-    // Release the downstream row first, then keep the others on the belt until
-    // its third passenger starts. Array/slot indices are not travel order.
-    const boardingSlots = this.slots
-      .filter((slot) => slot.colorIndex !== null && this.inExitRange(slot.progress))
-      .sort((a, b) => wrap01(b.progress - this.exitStart) - wrap01(a.progress - this.exitStart));
-    for (const slot of boardingSlots) {
-      if (this.time + 1e-9 < this.nextBoardingRowAt) break;
-      const vehicle = this.findBoardableVehicle(slot.colorIndex);
-      if (!vehicle) continue;
-      const colorIndex = slot.colorIndex;
-      const timing = getBoardingRowTiming(SCENE_TUNING.passengers, this.level.groupSize);
-      this.boardingEvents.push({
-        id: ++this.boardingEventId,
-        vehicleId: vehicle.id,
-        spotIndex: vehicle.spotIndex,
-        colorIndex,
-        slotIndex: slot.index,
-        progress: slot.progress,
-        startedAt: this.time,
-        passengerInterval: timing.passengerInterval
-      });
-      this.nextBoardingRowAt = this.time + timing.rowInterval;
-      if (this.boardingEvents.length > 24) this.boardingEvents.shift();
-      slot.colorIndex = null;
-      slot.entryIndex = null;
-      slot.entryMotion = null;
-      vehicle.boardedGroups += 1;
-      this.lastEvent = {
-        type: 'group-boarded', vehicleId: vehicle.id, colorIndex,
-        boardedGroups: vehicle.boardedGroups
-      };
-      changed = true;
-      if (vehicle.boardedGroups >= vehicle.seats) {
-        Object.assign(vehicle, { state: 'boarding-final', motion: 0 });
-        this.lastEvent = { type: 'vehicle-boarding-final', vehicleId: vehicle.id };
-      }
-    }
-
-    const previousStatus = this.status;
-    this.checkEndState();
-    if (completedTurnVehicleIds.length > 0) {
-      this.lastEvent = {
-        ...this.lastEvent,
-        turnVehicleIds: completedTurnVehicleIds,
-        turnVehicleEventId: ++this.turnVehicleEventId
-      };
-    }
-    if (garageEvents.changed) {
-      const fallbackEvent = garageEvents.releasedVehicleIds.length > 0
-        ? { type: 'garage-release-started' }
-        : { type: 'garage-cleared' };
-      this.lastEvent = this.attachGarageEvents(
-        this.lastEvent?.type === 'reset' ? fallbackEvent : this.lastEvent,
-        garageEvents
-      );
-    }
-    if (changed || this.status !== previousStatus) this.emit();
+    return changed;
   }
 
-  // Q37 / footage11 motion. The passengers are one column on a matte: the column
-  // creeps toward the pit at `speed`, and whenever a row is taken the gap behind
-  // it closes at `retreatSpeed` so the column keeps its spacing. `q37Danger` is
-  // how far the head is into the pit approach, which is what checkEndState reads.
-  updateTailQueue(delta) {
-    const config = this.tailQueue;
-    if (!config || this.slots.length === 0) return;
-    const occupied = this.slots
-      .filter((slot) => slot.colorIndex !== null)
-      .sort((a, b) => a.progress - b.progress);
-    if (occupied.length === 0) {
-      this.q37Danger = 0;
-      return;
+  seedTailQueue(colors) {
+    const { initialHeadPercent, rowSpacing } = this.tailQueue;
+    const step = rowSpacing / this.conveyorPathLength;
+    const count = Math.min(this.slots.length, colors.length, Math.floor(initialHeadPercent / step) + 1);
+    for (let index = 0; index < count; index += 1) {
+      const progress = Math.max(0, initialHeadPercent - index * step);
+      Object.assign(this.slots[index], { progress, previousProgress: progress, colorIndex: colors[index], entryIndex: 0 });
     }
-    const seconds = Math.max(0, delta) * resolvePassengerSpeedMultiplier() / Math.max(1, this.speedMultiplier);
-    // The head creeps forward at `passengerSpeed`, while a row that was just taken
-    // lets the column behind it close up at `retreatSpeed`. Progress is measured
-    // on the belt curve, so world units convert through the path length.
-    const forward = (config.speed / Math.max(0.0001, this.conveyorPathLength)) * seconds;
-    const retreat = (config.retreatSpeed / Math.max(0.0001, this.conveyorPathLength)) * seconds;
-    const rowStep = config.rowSpacing / Math.max(0.0001, this.conveyorPathLength);
-    const previousHead = occupied[0].progress;
-    // The column only moves forward while it is unblocked; the head is what enters
-    // the pit, so it is tracked separately from the slots' own placement.
-    const head = Math.max(previousHead, this.tailHeadProgress ?? config.initialHeadPercent) + forward;
-    this.tailHeadProgress = head;
-    occupied.forEach((slot, index) => {
+    const queuedEnd = count + this.queueCapacities[0];
+    this.queues[0] = this.createQueueItems(colors.slice(count, queuedEnd), 0);
+    this.sourceQueues[0] = colors.slice(queuedEnd);
+  }
+
+  updateTailQueue(movementDelta) {
+    const { speed, retreatSpeed, rowSpacing } = this.tailQueue;
+    const secondsPerLength = movementDelta / this.conveyorPathLength;
+    const retreat = this.tailQueueRetreat;
+    const retreatStep = retreat ? Math.min(retreat.remaining, retreatSpeed * secondsPerLength) : 0;
+    const forward = speed * secondsPerLength;
+    const entryDuration = Math.max(0.28, this.level.passengerEntryMotion?.initialFillCatchUpDuration ?? 0.2)
+      / Math.max(0.1, this.getPassengerSpeedMultiplier());
+    let tailProgress = Infinity;
+    let emptySlot;
+    for (const slot of this.slots) {
+      if (slot.colorIndex === null) {
+        emptySlot ??= slot;
+        continue;
+      }
       slot.previousProgress = slot.progress;
-      const target = Math.min(1, head + index * rowStep);
-      slot.progress = slot.progress > target ? Math.max(target, slot.progress - retreat) : target;
+      if (retreat) {
+        if (slot.progress > retreat.from) slot.progress = Math.max(retreat.from, slot.progress - retreatStep);
+      } else {
+        slot.progress = Math.min(1, slot.progress + forward);
+      }
+      if (slot.entryMotion && this.time - slot.entryMotion.startedAt >= entryDuration) slot.entryMotion = null;
+      tailProgress = Math.min(tailProgress, slot.progress);
+    }
+    if (retreat) {
+      retreat.remaining -= retreatStep;
+      if (retreat.remaining <= 1e-9) this.tailQueueRetreat = null;
+      return false;
+    }
+    if (!emptySlot || tailProgress < rowSpacing / this.conveyorPathLength) return false;
+    const passenger = this.dequeuePassenger(0, true);
+    if (!passenger) return false;
+    Object.assign(emptySlot, {
+      progress: 0, previousProgress: 0, colorIndex: passenger.colorIndex, entryIndex: 0,
+      entryMotion: this.createEntryMotion(0, passenger)
     });
+    this.lastEvent = { type: 'group-entered-belt', colorIndex: passenger.colorIndex, entryIndex: 0 };
+    return true;
+  }
+
+  updateTailQueueDanger() {
+    const head = this.slots.reduce((progress, slot) => (
+      slot.colorIndex === null ? progress : Math.max(progress, slot.progress)
+    ), 0);
+    const { warningPercent } = this.tailQueue;
     this.q37Danger = Math.min(1, Math.max(0,
-      (head - config.warningPercent) / Math.max(0.0001, 1 - config.warningPercent)
+      (head - warningPercent) / Math.max(0.0001, 1 - warningPercent)
     ));
   }
 
@@ -2020,6 +2045,7 @@ export class BusLoopGame {
       this.lastEvent = { type: 'lose', reason: 'q37-pit' };
       return;
     }
+    if (this.tailQueue) return;
     const spotsFullAndSettled = this.areParkingSpotsFullAndSettled();
     const beltFull = this.slots.every((slot) => slot.colorIndex !== null);
     const failureCondition = spotsFullAndSettled && beltFull && !this.hasBoardablePassenger();

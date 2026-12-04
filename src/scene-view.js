@@ -1,4 +1,5 @@
 import { createPassengerEntryTurn, samplePassengerEntryTurn } from './passenger-entry-motion.js';
+import { isDragonAccelerationLocked, isDragonModeEnabled, resolveDragonTrack } from './dragon-mode.js';
 import { BOARDING_CONTACT_ENTRY_FRACTION, BOARDING_CONTACT_HIDE_FRAMES, getBoardingContactProgress, getBoardingPassengerOrder, getBoardingRowTiming } from './passenger-boarding-motion.js';
 import * as THREE from 'three';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
@@ -600,18 +601,24 @@ function makeTunedCurvePoints(points, tuning, anchorMode) {
 // level because the curve builders run outside the class and every call site
 // must see the same stage selection. The stage state lives in stage-scene.js so
 // the game model can read the per-stage spot count without importing this file.
-function getSelectedConveyorLayout() {
-  return getConveyorLayout(
-    getActiveStageScene()?.conveyorLayout
+function getSelectedConveyorId() {
+  const trackId = getActiveStageScene()?.conveyorLayout
     ?? SCENE_TUNING.conveyorLayout?.selected
-    ?? DEFAULT_CONVEYOR_LAYOUT_ID
-  );
+    ?? DEFAULT_CONVEYOR_LAYOUT_ID;
+  return resolveDragonTrack(SCENE_TUNING, trackId);
+}
+
+function getSelectedConveyorLayout() {
+  return getConveyorLayout(getSelectedConveyorId());
+}
+
+function isSuperBoostEnabled() {
+  return Number(SCENE_TUNING.superBoost?.enabled) === 1
+    && !isDragonAccelerationLocked(SCENE_TUNING, getSelectedConveyorId());
 }
 
 function getSelectedSpatialConveyor() {
-  return getSpatialConveyorPackage(
-    getActiveStageScene()?.conveyorLayout ?? SCENE_TUNING.conveyorLayout?.selected
-  );
+  return getSpatialConveyorPackage(getSelectedConveyorId());
 }
 
 function isConfiguredSpatialOptimizationEnabled(key) {
@@ -2419,19 +2426,21 @@ export class SceneView {
     this.spatialCurveLookup = null;
     const matrix = createPlayableTrackMatrix(THREE, tuning ?? {}, layout);
     const beltPoints = mapPlayableTrackPoints(THREE, layout.points3D ?? layout.splinePoints, matrix);
-    this.curve = makeClosedConveyorCurve(beltPoints, layout.splineType);
+    const dragon = isDragonModeEnabled(SCENE_TUNING, layout.id);
+    this.curve = dragon ? makeOpenCurve(beltPoints) : makeClosedConveyorCurve(beltPoints, layout.splineType);
     // The level, not the spline, sets how many slots are useful: see
     // resolvePlayableTrackBoarding's note on the unfillable-belt trap.
     const passengerTotal = (LEVEL_1.passengerQueues ?? [LEVEL_1.passengerSequence ?? []])
       .reduce((sum, queue) => sum + (queue?.length ?? 0), 0);
     const boarding = resolvePlayableTrackBoarding(
       this.curve.getLength(),
-      tuning ?? {},
+      dragon ? { ...tuning, rowSpacing: SCENE_TUNING.dragonMode?.rowSpacing ?? tuning?.rowSpacing } : tuning ?? {},
       layout,
       { passengerTotal }
     );
     this.activeConveyorLayout = {
       ...layout,
+      dragon,
       conveyorCapacity: boarding.capacity,
       continuousSpeed: boarding.continuousSpeed,
       initialFillSpeedMultiplier: boarding.initialFillSpeedMultiplier,
@@ -2451,7 +2460,7 @@ export class SceneView {
     ));
     this.activeConveyorLayout.queueCapacities = (layout.queueCapacities ?? [])
       .filter((_, index) => laneVisible(index));
-    this.entryPercents = this.calculateConveyorEntryPercents();
+    this.entryPercents = dragon ? [0] : this.calculateConveyorEntryPercents();
     this.updateQueueCurvesForCamera();
     this.ensureQueuePassengerViewCapacity(LEVEL_1.queueCount, MAX_QUEUE_CAPACITY);
   }
@@ -6170,7 +6179,7 @@ export class SceneView {
 
   updateGuideHand(time = 0, snapshot = this.lastSnapshot) {
     if (!this.guideHand) return;
-    if (Number(SCENE_TUNING.superBoost?.enabled) === 1) {
+    if (isSuperBoostEnabled()) {
       this.guideHand.visible = false;
       return;
     }
@@ -6215,12 +6224,12 @@ export class SceneView {
   }
 
   getFirstClickGuideTuning() {
-    if (Number(SCENE_TUNING.superBoost?.enabled) === 1) return { ...SCENE_TUNING.firstClickGuide, enabled: 0 };
+    if (isSuperBoostEnabled()) return { ...SCENE_TUNING.firstClickGuide, enabled: 0 };
     return mergeStageTuning(SCENE_TUNING.firstClickGuide, this.stageOpening?.firstClickGuide);
   }
 
   getEntryBannerTuning() {
-    if (Number(SCENE_TUNING.superBoost?.enabled) === 1) return { ...SCENE_TUNING.entryBanner, enabled: 0 };
+    if (isSuperBoostEnabled()) return { ...SCENE_TUNING.entryBanner, enabled: 0 };
     return mergeStageTuning(SCENE_TUNING.entryBanner, this.stageOpening?.entryBanner);
   }
 
@@ -6391,6 +6400,9 @@ export class SceneView {
   }
 
   getQueueSpacing() {
+    if (this.activeConveyorLayout?.dragon) {
+      return THREE.MathUtils.clamp(Number(SCENE_TUNING.dragonMode?.rowSpacing) || 0.2, 0.12, 0.8);
+    }
     return this.getConveyorSlotSpacing();
   }
 
@@ -6439,17 +6451,8 @@ export class SceneView {
       // How much faster the belt runs while it is still filling itself. A 3D
       // track's own tuning carries this; the prefab loops leave it at 1.
       initialFillSpeedMultiplier: Math.max(1, Number(layout.initialFillSpeedMultiplier) || 1),
-      // footage11 is a tail-queue track: its passengers are pushed along the
-      // matte into the pit rather than parked in belt slots, so the model needs
-      // the whole creep/retreat profile, not just an exit window.
-      tailQueue: Number(layout.defaults?.queueEnabled) === 1
-        ? {
-          rowSpacing: layout.defaults.rowSpacing,
-          passengerSpeed: layout.defaults.passengerSpeed,
-          retreatSpeed: layout.defaults.retreatSpeed,
-          initialHeadPercent: layout.defaults.initialHeadPercent,
-          warningStartPercent: layout.defaults.warningStartPercent
-        }
+      tailQueue: layout.dragon
+        ? { ...layout.defaults, ...SCENE_TUNING.dragonMode, enabled: 1, percentUnit: 'percent' }
         : null,
       directEntrance: Boolean(layout.directEntrance),
       initiallyFull: layout.kind === 'spatial' && Boolean(SCENE_TUNING.spatialConveyor?.startFilled)

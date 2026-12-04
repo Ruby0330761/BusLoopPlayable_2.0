@@ -5,7 +5,8 @@ import { ACTIVE_SPATIAL_CONVEYOR_PACKAGE } from './generated-active-spatial-conv
 import { LEVEL_1, setActiveLevel } from './level-data.js';
 import { createLevelSession } from './level-session.js';
 import { SceneView } from './scene-view.js';
-import { setActiveStageScene } from './stage-scene.js';
+import { isDragonAccelerationLocked, resolveDragonTrack } from './dragon-mode.js';
+import { getActiveStageScene, setActiveStageScene } from './stage-scene.js';
 import { calculateAutoCameraFit, clampCenteredRectX, clampCenteredRectY } from './scene-layout.js';
 import { SCENE_TUNING } from './scene-tuning.js';
 import { drawFramedBrandingImage, migrateBrandingIconRadius, resolveBrandingRowLayout, resolveCtaSize, syncBrandingRowTuning } from './branding-image-frame.js';
@@ -1693,8 +1694,16 @@ function downloadBlob(filename, blob) {
   setTimeout(() => URL.revokeObjectURL(objectUrl), 0);
 }
 
+function isPlayerAccelerationLocked() {
+  return isDragonAccelerationLocked(SCENE_TUNING, getActiveStageScene()?.conveyorLayout);
+}
+
+function getSuperBoostSettings() {
+  return isPlayerAccelerationLocked() ? { ...SCENE_TUNING.superBoost, enabled: 0 } : SCENE_TUNING.superBoost;
+}
+
 function isReplayEndCardEnabled() {
-  return Number(SCENE_TUNING.superBoost?.enabled) === 1
+  return Number(getSuperBoostSettings()?.enabled) === 1
     && Number(SCENE_TUNING.superBoost?.replayEndCard ?? 1) === 1;
 }
 
@@ -2385,7 +2394,7 @@ async function startRuntime() {
   }
 
   let countdownReady = false;
-  const superBoost = createSuperBoost(SCENE_TUNING.superBoost);
+  const superBoost = createSuperBoost(getSuperBoostSettings());
   const superBoostView = createSuperBoostView({ stage, button: speedToggleButton,
     guide: $('#super-boost-guide'), copy: $('#super-boost-guide-copy'),
     hand: $('#super-boost-guide-hand'), canvas: $('#super-boost-flames') });
@@ -2687,7 +2696,7 @@ async function startRuntime() {
     const metrics = getBrandingStageMetrics();
     const uiScale = metrics.uiScale;
     const enabled = Boolean(config.enabled ?? 0);
-    const buttonEnabled = enabled || Boolean(superBoost.snapshot().enabled);
+    const buttonEnabled = !isPlayerAccelerationLocked() && (enabled || Boolean(superBoost.snapshot().enabled));
     const style = normalizeSpeedToggleStyle(config.style);
     const width = Math.max(1, Number(config.width) || DEFAULT_SPEED_TOGGLE_BOUNDS.width);
     const height = Math.max(1, Number(config.height) || DEFAULT_SPEED_TOGGLE_BOUNDS.height);
@@ -2803,15 +2812,17 @@ async function startRuntime() {
       return;
     }
     const enabled = Boolean(SCENE_TUNING.speedToggle?.enabled ?? 0);
-    speedToggleBoosted = enabled && Boolean(boosted);
+    speedToggleBoosted = !isPlayerAccelerationLocked() && enabled && Boolean(boosted);
     syncSpeedToggleUi();
   }
   function getTimeScale() {
+    if (isPlayerAccelerationLocked()) return 1;
     if (superBoost.snapshot().enabled) return superBoost.snapshot().timeScale;
     return resolveTimeScale({ multiplier: getSpeedToggleMultiplier(), boosted: speedToggleBoosted });
   }
   function getIdleSpeedMultiplier() {
-    if (!isSpatialConveyorSelection(SCENE_TUNING.conveyorLayout?.selected)) return 1;
+    const track = resolveDragonTrack(SCENE_TUNING, getActiveStageScene()?.conveyorLayout);
+    if (!isSpatialConveyorSelection(track)) return 1;
     const configuredMultiplier = Number(SCENE_TUNING.spatialConveyor?.normalSpeedMultiplier);
     return Number.isFinite(configuredMultiplier) ? Math.max(0.1, configuredMultiplier) : 1;
   }
@@ -3016,7 +3027,7 @@ async function startRuntime() {
       const previous = superBoost.snapshot();
       deepMerge(SCENE_TUNING, next);
       SCENE_TUNING.superBoost = normalizeSuperBoostConfig(SCENE_TUNING.superBoost);
-      superBoost.configure(SCENE_TUNING.superBoost);
+      superBoost.configure(getSuperBoostSettings());
       if (path === 'superBoost.enabled' && SCENE_TUNING.superBoost.enabled && !previous.enabled) {
         // One switch gives the operator a usable preset; subsequent edits stay
         // independent, including the timer's duration and artwork adjustments.
@@ -3024,7 +3035,7 @@ async function startRuntime() {
         SCENE_TUNING.countdown.iconEnabled = 1;
         countdown.configure(SCENE_TUNING.countdown);
       }
-      if (previous.enabled !== SCENE_TUNING.superBoost.enabled) reset();
+      if (previous.enabled !== superBoost.snapshot().enabled) reset();
       updateCtaPosition();
       paintCountdown();
       syncSpeedToggleUi();
@@ -3145,18 +3156,29 @@ async function startRuntime() {
       && Boolean(Number(next.entryBanner?.enabled));
     const restartPreRoll = path?.startsWith('preRoll.');
     const restartVehicleGuide = path?.startsWith('vehicleGuideHand.');
+    const stageTrack = getActiveStageScene()?.conveyorLayout;
+    const currentTrack = resolveDragonTrack(SCENE_TUNING, stageTrack);
+    const currentDragonMode = JSON.stringify(SCENE_TUNING.dragonMode);
+    const currentAccelerationLock = isPlayerAccelerationLocked();
+    const tuning = view.setTuning(next);
+    const dragonModeChanged = currentDragonMode !== JSON.stringify(tuning.dragonMode)
+      || currentAccelerationLock !== isPlayerAccelerationLocked();
     const conveyorStructureChanged = (
       path === 'conveyorLayout.selected'
       || path === 'spatialConveyor.capacity'
       || path === 'spatialConveyor.startFilled'
+      || currentTrack !== resolveDragonTrack(tuning, stageTrack)
+      || dragonModeChanged
     );
     const vehicleRouteChanged = /^(vehiclePath\.(?:parkingBounds|autoBounds|boundsPadding|turn)|vehicleDeparturePath\.(?:backDistance|exit|turn)|parkingSpots\.|vehicleArea\.|facing\.parkingSpotYawDegrees)/u.test(path ?? '');
-    const tuning = view.setTuning(next);
-    superBoost.configure(tuning.superBoost);
+    superBoost.configure(getSuperBoostSettings());
+    if (isPlayerAccelerationLocked()) speedToggleBoosted = false;
     combo.configure(tuning.combo);
     game.configureIq(tuning.iq);
-    if (conveyorStructureChanged || vehicleRouteChanged) game.reset();
-    initializeGameQueues({ resetSlots: conveyorStructureChanged });
+    if (!dragonModeChanged) {
+      if (conveyorStructureChanged || vehicleRouteChanged) game.reset();
+      initializeGameQueues({ resetSlots: conveyorStructureChanged });
+    }
     if (!pressed && (
       conveyorStructureChanged
       || path === 'spatialConveyor.normalSpeedMultiplier'
@@ -3168,7 +3190,7 @@ async function startRuntime() {
     const nextStamina = normalizeStaminaConfig(tuning.stamina);
     SCENE_TUNING.stamina = nextStamina;
     countdown.configure(nextCountdown);
-    if (superBoost.snapshot().enabled !== previousBoostEnabled
+    if (dragonModeChanged || superBoost.snapshot().enabled !== previousBoostEnabled
       || nextCountdown.enabled !== previousCountdown.enabled
       || nextCountdown.durationSeconds !== previousCountdown.durationSeconds
       || nextStamina.enabled !== previousStamina.enabled || nextStamina.lives !== previousStamina.lives) reset();
@@ -3507,6 +3529,8 @@ async function startRuntime() {
     audio.resetEventHistory();
     view.replaceActiveLevel({ animate: true });
     initializeGameQueues({ resetSlots: true });
+    superBoost.configure(getSuperBoostSettings());
+    updateCtaPosition();
     resetProgressHud();
     applyIdleSpeedMultiplier();
     unsubscribeGame = game.subscribe(syncHud);
@@ -3562,8 +3586,7 @@ async function startRuntime() {
   function syncResultInteraction() {
     if (!gameOverOverlay) return;
     const failed = gameOverOverlay.classList.contains('is-failed');
-    const replay = Number(SCENE_TUNING.superBoost?.enabled) === 1
-      && Number(SCENE_TUNING.superBoost?.replayEndCard ?? 1) === 1;
+    const replay = isReplayEndCardEnabled();
     gameOverOverlay.classList.toggle('is-replay-end-card', replay);
     const tapToStore = !replay && gameOverActive && failed && !Boolean(SCENE_TUNING.gameOver?.retryEnabled ?? 0);
     const ready = tapToStore && !gameOverOverlay.hidden && gameOverOverlay.classList.contains('is-cta-ready');
@@ -3649,6 +3672,7 @@ async function startRuntime() {
     const initialLevel = levelSession.reset();
     // Reset returns to the first stage, so its belt, guide, and labels come back with it.
     setActiveStageScene(currentStage()?.scene ?? null);
+    superBoost.configure(getSuperBoostSettings());
     view.setStageOpening?.(currentStage()?.opening ?? null, currentStage()?.labels ?? []);
     setActiveLevel(initialLevel);
     game = new BusLoopGame(initialLevel);
@@ -3664,6 +3688,7 @@ async function startRuntime() {
     // A retry starts from the authored pace again; the button is a session
     // preference, not a permanent override of the tuned belt speed.
     setSpeedToggleBoosted(false);
+    updateCtaPosition();
     applyIdleSpeedMultiplier();
     unsubscribeGame = game.subscribe(syncHud);
   }
@@ -3728,9 +3753,9 @@ async function startRuntime() {
     clearTimeout(pressTimer);
     pressTimer = setTimeout(() => {
       if (!pressed) return;
-      if (superBoost.snapshot().enabled) return;
+      if (superBoost.snapshot().enabled || isPlayerAccelerationLocked()) return;
       const configuredSpatialMultiplier = Number(SCENE_TUNING.spatialConveyor?.longPressMultiplier);
-      const multiplier = isSpatialConveyorSelection(SCENE_TUNING.conveyorLayout?.selected)
+      const multiplier = isSpatialConveyorSelection(resolveDragonTrack(SCENE_TUNING, getActiveStageScene()?.conveyorLayout))
         ? (Number.isFinite(configuredSpatialMultiplier)
             ? Math.max(1, configuredSpatialMultiplier)
             : LEVEL_1.longPressMultiplier)

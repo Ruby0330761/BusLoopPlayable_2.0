@@ -1,4 +1,5 @@
 import { getLevelDefinition, LEVEL_OPTIONS } from './level-catalog.js';
+import { isDragonModeEnabled, resolveDragonTrack } from './dragon-mode.js';
 import { importSpatialConveyorJson } from './spatial-conveyor-json-import.js';
 import {
   isSpatialConveyorSelection,
@@ -239,7 +240,7 @@ function editorCategoryForGroup(group) {
   const path = group.fields?.[0]?.[1] ?? '';
   if (path.startsWith('exportNaming.')) return 'export';
   if (path.startsWith('level.')) return 'level';
-  if (/^(?:conveyorLayout|conveyorLayouts|playableTracks|spatialConveyor|queueCurves|passengerShadows)\./.test(path)) {
+  if (/^(?:conveyorLayout|conveyorLayouts|playableTracks|spatialConveyor|queueCurves|passengerShadows|dragonMode)\./.test(path)) {
     return 'conveyor';
   }
   if (/^(?:parkingSpots|vehiclePath|vehicleDeparturePath|vehicleArea)\./.test(path)) return 'vehicle';
@@ -817,6 +818,18 @@ const FIELD_GROUPS = [
       ['\u524d\u6bb5\u989c\u8272', 'progressHud.spectrumEarly', 0, 16777215, 1],
       ['\u540e\u6bb5\u989c\u8272', 'progressHud.spectrumLate', 0, 16777215, 1],
       ['\u7ec8\u70b9\u989c\u8272', 'progressHud.spectrumEnd', 0, 16777215, 1]
+    ]
+  },
+  {
+    title: '打龙玩法',
+    fields: [
+      ['启用打龙玩法（Footage11 深坑轨道）', 'dragonMode.enabled', 0, 1, 1, null, 'toggle'],
+      ['队列前进速度', 'dragonMode.passengerSpeed', 0.01, 3, 0.01],
+      ['队列后退速度', 'dragonMode.retreatSpeed', 0.01, 6, 0.01],
+      ['乘客排间距', 'dragonMode.rowSpacing', 0.12, 0.8, 0.01],
+      ['初始队头位置（%）', 'dragonMode.initialHeadPercent', 0, 99, 0.1],
+      ['深坑警示起点（%）', 'dragonMode.warningStartPercent', 0, 99, 0.1],
+      ['禁用玩家加速', 'dragonMode.disableAcceleration', 0, 1, 1, null, 'toggle']
     ]
   },
   {
@@ -1583,7 +1596,7 @@ function renderClassicEditorTemplate() {
 const SHELL_PANELS = [
   { id: 'level', label: '\u5173\u5361', icon: 'M5 21V4M5 5h9l-1.2 2.6L14 10H5M5 14h7l-1 2.2L12 18H5', match: /^level\./ },
   { id: 'scene', label: '\u573a\u666f', icon: 'M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4', match: /^(?:camera|lighting|sourceCrop|background|visibility|preview)\./ },
-  { id: 'track', label: '\u8f68\u9053', icon: 'M4 6h16v12H4zM8 6v12M16 6v12', match: /^(?:conveyorLayout|conveyorLayouts|spatialConveyor|queueCurves|passengerShadows|effects)\./ },
+  { id: 'track', label: '\u8f68\u9053', icon: 'M4 6h16v12H4zM8 6v12M16 6v12', match: /^(?:conveyorLayout|conveyorLayouts|spatialConveyor|queueCurves|passengerShadows|effects|dragonMode)\./ },
   { id: 'cars', label: '\u8f66\u8f86', icon: 'M4 15v-2.5l1.8-3.2A2 2 0 0 1 7.5 8h9a2 2 0 0 1 1.7 1.3L20 12.5V15M4 15h16v2.5H4z', match: /^(?:parkingSpots|vehiclePath|vehicleDeparturePath|vehicleArea|passengers)\./ },
   { id: 'guide', label: '\u5f15\u5bfc', icon: 'M9 11V5.5a1.5 1.5 0 0 1 3 0V10M12 10V7.5a1.5 1.5 0 0 1 3 0V12M15 12v-1a1.5 1.5 0 0 1 3 0v4.5A5.5 5.5 0 0 1 12.5 21h-1A5.5 5.5 0 0 1 6 15.5V13a1.5 1.5 0 0 1 3 0v1', match: /^(?:vehicleGuideHand|firstClickGuide|entryBanner|superBoost|countdown|weatherEffect|freeAssets|preRoll|gameOver|installGate|stamina)\./ },
   { id: 'ui', label: '\u754c\u9762', icon: 'M4 5h16v14H4zM4 9h16M9 9v10', match: /^(?:branding|cta|speedToggle|progressHud|combo|iq)\./ },
@@ -1596,6 +1609,7 @@ const SHELL_PANELS = [
 const SHELL_SUBGROUPS = {
   track: [
     ['\u8dd1\u9053', /^conveyorLayout(?:s)?\./],
+    ['打龙玩法', /^dragonMode\./],
     ['\u7acb\u4f53\u8f68\u9053', /^spatialConveyor\./],
     ['\u961f\u5217\u4e0e\u5f71\u5b50', /^(?:queueCurves|passengerShadows)\./],
     ['\u7c92\u5b50', /^effects\./],
@@ -2334,7 +2348,7 @@ export function createSceneEditor(root, {
           commitTuning(next, { path });
           // `vehiclePath.autoBounds` disables the manual bound sliders, so the
           // row visibility has to be refreshed on the toggle that flips it.
-          if (path === 'firstClickGuide.enabled' || path === 'vehiclePath.autoBounds'
+          if (path === 'firstClickGuide.enabled' || path === 'vehiclePath.autoBounds' || path === 'dragonMode.enabled'
             || path === 'iq.enabled' || path.startsWith('countdown.') || path.startsWith('stamina.')
             || path.startsWith('superBoost.') || path === 'vehicleGuideHand.enabled'
             || path.startsWith('installGate.')) sync();
@@ -4047,7 +4061,7 @@ export function createSceneEditor(root, {
   });
 
   function updateConveyorLayoutVisibility(tuning) {
-    const selected = tuning.conveyorLayout?.selected ?? 'dualQueue2';
+    const selected = resolveDragonTrack(tuning) ?? 'dualQueue2';
     for (const section of fieldsRoot.querySelectorAll('[data-conveyor-layout]')) {
       section.hidden = section.dataset.conveyorLayout !== selected;
     }
@@ -4109,7 +4123,7 @@ export function createSceneEditor(root, {
         continue;
       }
       if (controls.checkbox) {
-        controls.checkbox.checked = Boolean(value);
+        controls.checkbox.checked = path === 'dragonMode.enabled' ? isDragonModeEnabled(tuning) : Boolean(value);
         continue;
       }
       if (controls.textInput) {

@@ -263,6 +263,15 @@ export const SCENE_TUNING = {
     "offsetZ": -2.2,
     "groundY": 0.025
   },
+  "dragonMode": {
+    "enabled": -1,
+    "passengerSpeed": 0.25,
+    "retreatSpeed": 0.9,
+    "rowSpacing": 0.2,
+    "initialHeadPercent": 42,
+    "warningStartPercent": 52.2,
+    "disableAcceleration": 1
+  },
   "conveyorLayout": {
     "passengerSpeedMultiplier": 1,
     "selected": "dualQueue3"

@@ -1,4 +1,5 @@
 import { DEPARTURE_STAR_TEXTURE, DEPARTURE_TRAIL_TEXTURE, drivingSmokeRate, withVehicleEffectAssets } from './vehicle-effect-assets.js';
+import { resolveDragonTrack } from './dragon-mode.js';
 import {
   GUIDE_HAND_ART, CTA_BUTTON_ART, RETRY_BUTTON_ASSET_PATH, SPEED_TOGGLE_ASSET_PATHS,
   PRE_ROLL_ASSET_PATHS,
@@ -63,7 +64,7 @@ export function getReachableStageArt(tuning, stages = [], choices = []) {
     }) || choices.some(choice => choice?.options?.[choice.handIndex]),
     entryBanners: reachable.map(stage => mergeStageTuning(tuning.entryBanner, stage.opening?.entryBanner))
       .filter(banner => Number(banner.enabled)),
-    conveyorLayouts: [...new Set(reachable.map(stage => stage.scene?.conveyorLayout || tuning.conveyorLayout?.selected).filter(Boolean))],
+    conveyorLayouts: [...new Set(reachable.map(stage => resolveDragonTrack(tuning, stage.scene?.conveyorLayout)).filter(Boolean))],
     backgrounds: [...new Set(reachable.map(stage => stage.scene?.background || tuning.background?.asset || stage.level?.assets?.background).filter(Boolean))],
     choiceOptionImages: options.map(option => option.image).filter(Boolean)
   };
