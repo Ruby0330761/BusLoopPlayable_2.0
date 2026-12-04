@@ -1,3 +1,5 @@
+import { isSpatialConveyorSelection } from './spatial-conveyor-runtime.js';
+
 export const DRAGON_TRACK_ID = 'footage11';
 
 export function isDragonModeEnabled(tuning, trackId = tuning.conveyorLayout?.selected) {
@@ -7,7 +9,13 @@ export function isDragonModeEnabled(tuning, trackId = tuning.conveyorLayout?.sel
 }
 
 export function resolveDragonTrack(tuning, trackId = tuning.conveyorLayout?.selected) {
+  if (isSpatialConveyorSelection(trackId)) return trackId;
   return isDragonModeEnabled(tuning, trackId) ? DRAGON_TRACK_ID : trackId;
+}
+
+export function resolveDragonEntrance(packageData) {
+  const percent = Number(packageData.entrances?.[0]?.percent);
+  return percent >= 0 && percent < 1 ? percent : 0;
 }
 
 export function isDragonAccelerationLocked(tuning, trackId) {

@@ -1,5 +1,5 @@
 import { createPassengerEntryTurn, samplePassengerEntryTurn } from './passenger-entry-motion.js';
-import { isDragonAccelerationLocked, isDragonModeEnabled, resolveDragonTrack } from './dragon-mode.js';
+import { isDragonAccelerationLocked, isDragonModeEnabled, resolveDragonEntrance, resolveDragonTrack } from './dragon-mode.js';
 import { BOARDING_CONTACT_ENTRY_FRACTION, BOARDING_CONTACT_HIDE_FRAMES, getBoardingContactProgress, getBoardingPassengerOrder, getBoardingRowTiming } from './passenger-boarding-motion.js';
 import * as THREE from 'three';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
@@ -2361,13 +2361,17 @@ export class SceneView {
 
   buildPathCurves() {
     const spatialPackage = getSelectedSpatialConveyor();
+    this.spatialDragonEntrance = 0;
     if (spatialPackage) {
       const points = getSpatialConveyorWorldPoints(spatialPackage, SCENE_TUNING.spatialConveyor);
       const capacity = getSpatialRuntimeCapacity(spatialPackage);
+      const trackId = `spatial:${spatialPackage.id}`;
+      const dragon = isDragonModeEnabled(SCENE_TUNING, trackId);
       this.activeSpatialConveyor = spatialPackage;
       this.activeConveyorLayout = {
-        id: `spatial:${spatialPackage.id}`,
+        id: trackId,
         kind: 'spatial',
+        dragon,
         conveyorCapacity: capacity,
         queueCapacities: [0],
         exitStart: spatialPackage.exit?.startPercent ?? 0.8,
@@ -2375,13 +2379,14 @@ export class SceneView {
         directEntrance: true
       };
       this.curve = makeOpenCurve(points);
+      if (dragon) this.spatialDragonEntrance = resolveDragonEntrance(spatialPackage);
       this.spatialCurveLookup = this.isSpatialOptimizationEnabled('curveLookup')
         ? createSpatialCurveLookup(this.curve)
         : null;
       this.fullQueueCurves = [];
       this.queueCurves = [];
       this.queueEntryTurns = [];
-      this.entryPercents = [spatialPackage.entrances?.[0]?.percent ?? 0];
+      this.entryPercents = [dragon ? 0 : spatialPackage.entrances?.[0]?.percent ?? 0];
       if (!this.shouldUseSpatialPassengerInstancing()) {
         this.ensurePassengerViewCapacity(capacity);
       }
@@ -2543,6 +2548,7 @@ export class SceneView {
   }
 
   sampleActiveCurve(progress, targetPoint = new THREE.Vector3(), targetTangent = new THREE.Vector3()) {
+    if (this.spatialDragonEntrance) progress = THREE.MathUtils.lerp(this.spatialDragonEntrance, 1, progress);
     if (this.spatialCurveLookup && this.isSpatialOptimizationEnabled('curveLookup')) {
       return sampleSpatialCurveLookup(
         this.spatialCurveLookup,
@@ -2825,7 +2831,7 @@ export class SceneView {
   }
 
   clearSpatialConveyorVisual() {
-    for (const mesh of [this.spatialConveyorMesh, this.spatialConveyorExitMesh]) {
+    for (const mesh of [this.spatialConveyorMesh, this.spatialConveyorExitMesh, this.spatialDragonWarning]) {
       if (!mesh) continue;
       this.spatialConveyorRoot.remove(mesh);
       mesh.geometry.dispose();
@@ -2834,6 +2840,7 @@ export class SceneView {
     }
     this.spatialConveyorMesh = null;
     this.spatialConveyorExitMesh = null;
+    this.spatialDragonWarning = null;
     this.activeSpatialConveyorVisualId = null;
   }
 
@@ -3028,10 +3035,15 @@ export class SceneView {
   // Risk feedback: the beacons pulse harder as the queue backs up. `danger` is
   // the model's own 0-1 pressure reading, so the cue never disagrees with play.
   updateSpriteTrackDanger(danger, time) {
-    const lamps = this.spriteTrackWarningLamps;
-    if (!lamps?.length) return;
+    const lamps = this.spriteTrackWarningLamps ?? [];
+    const warning = this.spatialDragonWarning;
+    if (!lamps.length && !warning) return;
     const pressure = THREE.MathUtils.clamp(Number(danger) || 0, 0, 1);
     const pulse = pressure > 0 ? 0.25 + 0.75 * Math.sin(time * (6 + pressure * 4)) ** 2 : 0;
+    if (warning) {
+      warning.visible = this.activeConveyorLayout.dragon && pressure > 0;
+      warning.material.opacity = pulse;
+    }
     for (const { light, halo } of lamps) {
       light.material.color.setHex(pressure > 0 ? 0x00ff01 : 0x640810);
       halo.material.opacity = pulse * 0.42;
@@ -3101,6 +3113,18 @@ export class SceneView {
 
   updateSpatialConveyorVisual(packageData) {
     const display = SCENE_TUNING.spatialConveyor ?? {};
+    if (this.activeConveyorLayout.dragon) {
+      if (!this.spatialDragonWarning) {
+        this.spatialDragonWarning = new THREE.Mesh(new THREE.RingGeometry(0.18, 0.25, 32),
+          new THREE.MeshBasicMaterial({ color: 0xff2418, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+        this.spatialDragonWarning.rotation.x = -Math.PI / 2;
+        this.spatialDragonWarning.renderOrder = 2;
+        this.spatialConveyorRoot.add(this.spatialDragonWarning);
+      }
+      this.curve.getPointAt(1, this.spatialDragonWarning.position);
+      this.spatialDragonWarning.position.y += 0.04;
+    }
+    if (this.spatialDragonWarning) this.spatialDragonWarning.visible = false;
     const visualId = [
       packageData.id,
       packageData.editor?.revision ?? 0,
@@ -5556,6 +5580,8 @@ export class SceneView {
     }
     if (this.activeSpatialConveyor) {
       this.loopPlane.visible = false;
+      this.threeDimensionalTrackRoot.visible = false;
+      if (this.activeThreeDimensionalTrackId) this.clearThreeDimensionalTrackVisual();
       this.spatialConveyorRoot.visible = true;
       this.updateSpatialConveyorVisual(this.activeSpatialConveyor);
     } else {
@@ -6411,7 +6437,8 @@ export class SceneView {
   }
 
   getConveyorPathLength() {
-    return Math.max(0.0001, this.curve?.getLength?.() ?? LEVEL_1.conveyorPathLength ?? 1);
+    const length = this.curve?.getLength?.() ?? LEVEL_1.conveyorPathLength ?? 1;
+    return Math.max(0.0001, length * (1 - (this.spatialDragonEntrance ?? 0)));
   }
 
   getQueueProgressAtDistance(curve, distance) {

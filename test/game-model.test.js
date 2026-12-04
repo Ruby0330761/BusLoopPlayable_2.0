@@ -1032,9 +1032,12 @@ test('dragon toggle preserves legacy Footage11 and exports the active track art'
   assert.equal(isDragonAccelerationLocked(tuning, 'footage11'), true);
   tuning.dragonMode = { ...tuning.dragonMode, enabled: 1 };
   assert.deepEqual(getReachableStageArt(tuning, [{ scene: { conveyorLayout: 'footage10' } }]).conveyorLayouts, ['footage11']);
+  tuning.conveyorLayout.selected = 'spatial:ConveyorBeltShape';
+  assert.deepEqual(getReachableStageArt(tuning).conveyorLayouts, ['spatial:ConveyorBeltShape']);
+  assert.equal(isDragonAccelerationLocked(tuning), true);
   tuning.dragonMode.enabled = 0;
   assert.equal(isDragonModeEnabled(tuning, 'footage11'), false);
-  assert.deepEqual(getReachableStageArt(tuning).conveyorLayouts, ['dualQueue2']);
+  assert.deepEqual(getReachableStageArt(tuning).conveyorLayouts, ['spatial:ConveyorBeltShape']);
 });
 
 function createDragonGame(colors, settings = {}) {

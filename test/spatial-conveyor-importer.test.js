@@ -9,11 +9,13 @@ import {
   importSpatialConveyorPrefab
 } from '../scripts/spatial-conveyor-importer.mjs';
 import { BusLoopGame } from '../src/game-model.js';
+import { SceneView } from '../src/scene-view.js';
 import {
   SPATIAL_CONVEYOR_DISPLAY,
   buildSpatialConveyorExitGeometry,
   buildSpatialConveyorGeometry,
   createSpatialCurveLookup,
+  registerSpatialConveyorPackage,
   sampleSpatialCurveLookup,
   getSpatialConveyorWorldPoints
 } from '../src/spatial-conveyor-runtime.js';
@@ -315,6 +317,37 @@ test('spatial conveyor runtime builds repeated mesh geometry from transformed 3D
   exitGeometry.dispose();
   shiftedExitGeometry.dispose();
   wideExitGeometry.dispose();
+});
+
+test('dragon mode uses the imported spatial track from its entrance to its end', async () => {
+  const nativePackage = await buildSpatialConveyorPackage({
+    filename: 'DragonTest.prefab',
+    source: makeVariantSource()
+  });
+  const packageData = { ...nativePackage, entrances: [{ ...nativePackage.entrances[0], percent: 0.25 }] };
+  registerSpatialConveyorPackage(packageData);
+  const previous = [SCENE_TUNING.conveyorLayout.selected, SCENE_TUNING.dragonMode.enabled];
+  try {
+    SCENE_TUNING.conveyorLayout.selected = 'spatial:DragonTest';
+    SCENE_TUNING.dragonMode.enabled = 1;
+    const view = Object.assign(Object.create(SceneView.prototype), {
+      ensurePassengerViewCapacity() {},
+      ensureQueuePassengerViewCapacity() {},
+      isSpatialOptimizationEnabled: () => false
+    });
+    view.buildPathCurves();
+    assert.equal(view.getConveyorConfig().layoutId, 'spatial:DragonTest');
+    assert.equal(view.getConveyorConfig().tailQueue.enabled, 1);
+    assert.ok(view.sampleActiveCurve(0).point.distanceTo(view.curve.getPointAt(0.25)) < 1e-6);
+    assert.ok(view.sampleActiveCurve(1).point.distanceTo(view.curve.getPointAt(1)) < 1e-6);
+    assert.equal(view.getConveyorPathLength(), view.curve.getLength() * 0.75);
+    SCENE_TUNING.dragonMode.enabled = 0;
+    view.buildPathCurves();
+    assert.equal(view.getConveyorConfig().tailQueue, null);
+    assert.deepEqual(view.getConveyorConfig().entryPercents, [0.25]);
+  } finally {
+    [SCENE_TUNING.conveyorLayout.selected, SCENE_TUNING.dragonMode.enabled] = previous;
+  }
 });
 
 test('direct spatial entrance merges authored queues and supplies the belt at one start point', () => {

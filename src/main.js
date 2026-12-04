@@ -5,7 +5,7 @@ import { ACTIVE_SPATIAL_CONVEYOR_PACKAGE } from './generated-active-spatial-conv
 import { LEVEL_1, setActiveLevel } from './level-data.js';
 import { createLevelSession } from './level-session.js';
 import { SceneView } from './scene-view.js';
-import { isDragonAccelerationLocked, resolveDragonTrack } from './dragon-mode.js';
+import { isDragonAccelerationLocked, isDragonModeEnabled, resolveDragonTrack } from './dragon-mode.js';
 import { getActiveStageScene, setActiveStageScene } from './stage-scene.js';
 import { calculateAutoCameraFit, clampCenteredRectX, clampCenteredRectY } from './scene-layout.js';
 import { SCENE_TUNING } from './scene-tuning.js';
@@ -3161,13 +3161,15 @@ async function startRuntime() {
     const currentDragonMode = JSON.stringify(SCENE_TUNING.dragonMode);
     const currentAccelerationLock = isPlayerAccelerationLocked();
     const tuning = view.setTuning(next);
+    const trackChanged = currentTrack !== resolveDragonTrack(tuning, stageTrack);
     const dragonModeChanged = currentDragonMode !== JSON.stringify(tuning.dragonMode)
-      || currentAccelerationLock !== isPlayerAccelerationLocked();
+      || currentAccelerationLock !== isPlayerAccelerationLocked()
+      || (trackChanged && isDragonModeEnabled(tuning, stageTrack));
     const conveyorStructureChanged = (
       path === 'conveyorLayout.selected'
       || path === 'spatialConveyor.capacity'
       || path === 'spatialConveyor.startFilled'
-      || currentTrack !== resolveDragonTrack(tuning, stageTrack)
+      || trackChanged
       || dragonModeChanged
     );
     const vehicleRouteChanged = /^(vehiclePath\.(?:parkingBounds|autoBounds|boundsPadding|turn)|vehicleDeparturePath\.(?:backDistance|exit|turn)|parkingSpots\.|vehicleArea\.|facing\.parkingSpotYawDegrees)/u.test(path ?? '');

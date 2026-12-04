@@ -823,7 +823,7 @@ const FIELD_GROUPS = [
   {
     title: '打龙玩法',
     fields: [
-      ['启用打龙玩法（Footage11 深坑轨道）', 'dragonMode.enabled', 0, 1, 1, null, 'toggle'],
+      ['启用打龙玩法', 'dragonMode.enabled', 0, 1, 1, null, 'toggle'],
       ['队列前进速度', 'dragonMode.passengerSpeed', 0.01, 3, 0.01],
       ['队列后退速度', 'dragonMode.retreatSpeed', 0.01, 6, 0.01],
       ['乘客排间距', 'dragonMode.rowSpacing', 0.12, 0.8, 0.01],
