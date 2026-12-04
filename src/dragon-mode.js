@@ -2,15 +2,17 @@ import { isSpatialConveyorSelection } from './spatial-conveyor-runtime.js';
 
 export const DRAGON_TRACK_ID = 'footage11';
 
-export function isDragonModeEnabled(tuning, trackId = tuning.conveyorLayout?.selected) {
-  const enabled = Number(tuning.dragonMode?.enabled ?? -1);
-  if (enabled >= 0) return enabled === 1;
-  return trackId === DRAGON_TRACK_ID && Number(tuning.playableTracks?.[DRAGON_TRACK_ID]?.queueEnabled ?? 1) === 1;
+export function isDragonModeEnabled(tuning) {
+  return Number(tuning.dragonMode?.enabled) === 1;
+}
+
+export function usesLegacyDragonQueue(tuning, layout) {
+  return Number(tuning.dragonMode?.enabled ?? -1) < 0 && Number(layout.defaults?.queueEnabled) === 1;
 }
 
 export function resolveDragonTrack(tuning, trackId = tuning.conveyorLayout?.selected) {
   if (isSpatialConveyorSelection(trackId)) return trackId;
-  return isDragonModeEnabled(tuning, trackId) ? DRAGON_TRACK_ID : trackId;
+  return isDragonModeEnabled(tuning) ? DRAGON_TRACK_ID : trackId;
 }
 
 export function resolveDragonEntrance(packageData) {
@@ -18,6 +20,6 @@ export function resolveDragonEntrance(packageData) {
   return percent >= 0 && percent < 1 ? percent : 0;
 }
 
-export function isDragonAccelerationLocked(tuning, trackId) {
-  return isDragonModeEnabled(tuning, trackId) && Number(tuning.dragonMode?.disableAcceleration ?? 1) === 1;
+export function isDragonAccelerationLocked(tuning) {
+  return isDragonModeEnabled(tuning) && Number(tuning.dragonMode?.disableAcceleration ?? 1) === 1;
 }

@@ -1695,7 +1695,7 @@ function downloadBlob(filename, blob) {
 }
 
 function isPlayerAccelerationLocked() {
-  return isDragonAccelerationLocked(SCENE_TUNING, getActiveStageScene()?.conveyorLayout);
+  return isDragonAccelerationLocked(SCENE_TUNING);
 }
 
 function getSuperBoostSettings() {
@@ -2821,8 +2821,7 @@ async function startRuntime() {
     return resolveTimeScale({ multiplier: getSpeedToggleMultiplier(), boosted: speedToggleBoosted });
   }
   function getIdleSpeedMultiplier() {
-    const track = resolveDragonTrack(SCENE_TUNING, getActiveStageScene()?.conveyorLayout);
-    if (!isSpatialConveyorSelection(track)) return 1;
+    if (!isSpatialConveyorSelection(SCENE_TUNING.conveyorLayout?.selected)) return 1;
     const configuredMultiplier = Number(SCENE_TUNING.spatialConveyor?.normalSpeedMultiplier);
     return Number.isFinite(configuredMultiplier) ? Math.max(0.1, configuredMultiplier) : 1;
   }
@@ -3158,13 +3157,12 @@ async function startRuntime() {
     const restartVehicleGuide = path?.startsWith('vehicleGuideHand.');
     const stageTrack = getActiveStageScene()?.conveyorLayout;
     const currentTrack = resolveDragonTrack(SCENE_TUNING, stageTrack);
-    const currentDragonMode = JSON.stringify(SCENE_TUNING.dragonMode);
-    const currentAccelerationLock = isPlayerAccelerationLocked();
+    const previousDragonMode = SCENE_TUNING.dragonMode?.enabled;
+    const currentDragonSettings = JSON.stringify(SCENE_TUNING.dragonMode);
     const tuning = view.setTuning(next);
     const trackChanged = currentTrack !== resolveDragonTrack(tuning, stageTrack);
-    const dragonModeChanged = currentDragonMode !== JSON.stringify(tuning.dragonMode)
-      || currentAccelerationLock !== isPlayerAccelerationLocked()
-      || (trackChanged && isDragonModeEnabled(tuning, stageTrack));
+    const dragonModeChanged = previousDragonMode !== tuning.dragonMode?.enabled
+      || (isDragonModeEnabled(tuning) && (trackChanged || currentDragonSettings !== JSON.stringify(tuning.dragonMode)));
     const conveyorStructureChanged = (
       path === 'conveyorLayout.selected'
       || path === 'spatialConveyor.capacity'
@@ -3531,8 +3529,6 @@ async function startRuntime() {
     audio.resetEventHistory();
     view.replaceActiveLevel({ animate: true });
     initializeGameQueues({ resetSlots: true });
-    superBoost.configure(getSuperBoostSettings());
-    updateCtaPosition();
     resetProgressHud();
     applyIdleSpeedMultiplier();
     unsubscribeGame = game.subscribe(syncHud);
@@ -3674,7 +3670,6 @@ async function startRuntime() {
     const initialLevel = levelSession.reset();
     // Reset returns to the first stage, so its belt, guide, and labels come back with it.
     setActiveStageScene(currentStage()?.scene ?? null);
-    superBoost.configure(getSuperBoostSettings());
     view.setStageOpening?.(currentStage()?.opening ?? null, currentStage()?.labels ?? []);
     setActiveLevel(initialLevel);
     game = new BusLoopGame(initialLevel);
@@ -3690,7 +3685,6 @@ async function startRuntime() {
     // A retry starts from the authored pace again; the button is a session
     // preference, not a permanent override of the tuned belt speed.
     setSpeedToggleBoosted(false);
-    updateCtaPosition();
     applyIdleSpeedMultiplier();
     unsubscribeGame = game.subscribe(syncHud);
   }
@@ -3757,7 +3751,7 @@ async function startRuntime() {
       if (!pressed) return;
       if (superBoost.snapshot().enabled || isPlayerAccelerationLocked()) return;
       const configuredSpatialMultiplier = Number(SCENE_TUNING.spatialConveyor?.longPressMultiplier);
-      const multiplier = isSpatialConveyorSelection(resolveDragonTrack(SCENE_TUNING, getActiveStageScene()?.conveyorLayout))
+      const multiplier = isSpatialConveyorSelection(SCENE_TUNING.conveyorLayout?.selected)
         ? (Number.isFinite(configuredSpatialMultiplier)
             ? Math.max(1, configuredSpatialMultiplier)
             : LEVEL_1.longPressMultiplier)

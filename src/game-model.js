@@ -783,6 +783,11 @@ export class BusLoopGame {
     // slots on a belt. That is what makes the pit lethal: nobody boards from a
     // slot ring, the column just advances until its head reaches the hole.
     this.tailQueue = normalizeTailQueueConfig(conveyorConfig.tailQueue);
+    this.dragonQueue = Boolean(this.tailQueue && conveyorConfig.tailQueue.dragon);
+    if (!this.dragonQueue) {
+      this.tailHeadProgress = this.tailQueue?.initialHeadPercent ?? 0;
+      this.q37Danger = 0;
+    }
     this.queueSpacing = Math.max(0.01, queueSpacing ?? this.level.passengerQueue?.spacing ?? 0.4);
     this.conveyorPathLength = Math.max(0.0001, conveyorPathLength ?? this.conveyorPathLength ?? 1);
     this.queueAvailableLengths = authoredQueues.map((_, index) => Math.max(
@@ -807,7 +812,7 @@ export class BusLoopGame {
     this.sourceQueues = remainingQueues.map((queue, index) => (
       queue.slice(this.queues[index]?.length ?? 0)
     ));
-    const needsTailQueueSeed = this.tailQueue && this.time === 0 && this.slots.every((slot) => slot.colorIndex === null);
+    const needsTailQueueSeed = this.dragonQueue && this.time === 0 && this.slots.every((slot) => slot.colorIndex === null);
     if (conveyorCapacityChanged || conveyorConfig.resetSlots || needsTailQueueSeed) {
       this.initialFillActive = true;
       this.initialFilledSlotIndices.clear();
@@ -821,7 +826,7 @@ export class BusLoopGame {
       }));
       this.tailQueueRetreat = null;
       this.q37Danger = 0;
-      if (this.tailQueue) {
+      if (this.dragonQueue) {
         this.initialFillActive = false;
         this.seedTailQueue(remainingQueues[0]);
       } else if (directEntrance && conveyorConfig.initiallyFull) {
@@ -1657,14 +1662,14 @@ export class BusLoopGame {
 
     this.updateQueues(delta);
 
-    if (this.tailQueue) changed = this.updateTailQueue(movementDelta) || changed;
-    else changed = this.updateConveyorSlots(movementDelta) || changed;
+    if (this.dragonQueue) changed = this.updateTailQueue(movementDelta) || changed;
+    else changed = this.updateConveyorSlots(movementDelta, delta) || changed;
 
     const boardingSlots = this.slots
-      .filter((slot) => slot.colorIndex !== null && (this.tailQueue
+      .filter((slot) => slot.colorIndex !== null && (this.dragonQueue
         ? !this.tailQueueRetreat && !slot.entryMotion
         : this.inExitRange(slot.progress)))
-      .sort((a, b) => this.tailQueue
+      .sort((a, b) => this.dragonQueue
         ? b.progress - a.progress
         : wrap01(b.progress - this.exitStart) - wrap01(a.progress - this.exitStart));
     for (const slot of boardingSlots) {
@@ -1698,12 +1703,12 @@ export class BusLoopGame {
         Object.assign(vehicle, { state: 'boarding-final', motion: 0 });
         this.lastEvent = { type: 'vehicle-boarding-final', vehicleId: vehicle.id };
       }
-      if (this.tailQueue && this.slots.some((other) => other.colorIndex !== null && other.progress > slot.progress)) {
+      if (this.dragonQueue && this.slots.some((other) => other.colorIndex !== null && other.progress > slot.progress)) {
         this.tailQueueRetreat = { from: slot.progress, remaining: this.tailQueue.rowSpacing / this.conveyorPathLength };
         break;
       }
     }
-    if (this.tailQueue) this.updateTailQueueDanger();
+    if (this.dragonQueue) this.updateTailQueueDanger();
 
     const previousStatus = this.status;
     this.checkEndState();
@@ -1726,7 +1731,7 @@ export class BusLoopGame {
     if (changed || this.status !== previousStatus) this.emit();
   }
 
-  updateConveyorSlots(movementDelta) {
+  updateConveyorSlots(movementDelta, delta) {
     let changed = false;
     const entryMotion = this.level.passengerEntryMotion ?? {};
     const activeConveyorSpeed = this.initialFillActive
@@ -1761,6 +1766,8 @@ export class BusLoopGame {
       }
     }
 
+    if (this.tailQueue) this.updateLegacyTailQueue(delta);
+
     const sourcesExhausted = !this.queues.some((queue) => queue.length)
       && !this.sourceQueues.some((queue) => queue.length);
     if (
@@ -1772,6 +1779,42 @@ export class BusLoopGame {
     }
 
     return changed;
+  }
+
+  // Q37 / footage11 motion. The passengers are one column on a matte: the column
+  // creeps toward the pit at `speed`, and whenever a row is taken the gap behind
+  // it closes at `retreatSpeed` so the column keeps its spacing. `q37Danger` is
+  // how far the head is into the pit approach, which is what checkEndState reads.
+  updateLegacyTailQueue(delta) {
+    const config = this.tailQueue;
+    if (!config || this.slots.length === 0) return;
+    const occupied = this.slots
+      .filter((slot) => slot.colorIndex !== null)
+      .sort((a, b) => a.progress - b.progress);
+    if (occupied.length === 0) {
+      this.q37Danger = 0;
+      return;
+    }
+    const seconds = Math.max(0, delta) * resolvePassengerSpeedMultiplier() / Math.max(1, this.speedMultiplier);
+    // The head creeps forward at `passengerSpeed`, while a row that was just taken
+    // lets the column behind it close up at `retreatSpeed`. Progress is measured
+    // on the belt curve, so world units convert through the path length.
+    const forward = (config.speed / Math.max(0.0001, this.conveyorPathLength)) * seconds;
+    const retreat = (config.retreatSpeed / Math.max(0.0001, this.conveyorPathLength)) * seconds;
+    const rowStep = config.rowSpacing / Math.max(0.0001, this.conveyorPathLength);
+    const previousHead = occupied[0].progress;
+    // The column only moves forward while it is unblocked; the head is what enters
+    // the pit, so it is tracked separately from the slots' own placement.
+    const head = Math.max(previousHead, this.tailHeadProgress ?? config.initialHeadPercent) + forward;
+    this.tailHeadProgress = head;
+    occupied.forEach((slot, index) => {
+      slot.previousProgress = slot.progress;
+      const target = Math.min(1, head + index * rowStep);
+      slot.progress = slot.progress > target ? Math.max(target, slot.progress - retreat) : target;
+    });
+    this.q37Danger = Math.min(1, Math.max(0,
+      (head - config.warningPercent) / Math.max(0.0001, 1 - config.warningPercent)
+    ));
   }
 
   seedTailQueue(colors) {
@@ -2045,7 +2088,7 @@ export class BusLoopGame {
       this.lastEvent = { type: 'lose', reason: 'q37-pit' };
       return;
     }
-    if (this.tailQueue) return;
+    if (this.dragonQueue) return;
     const spotsFullAndSettled = this.areParkingSpotsFullAndSettled();
     const beltFull = this.slots.every((slot) => slot.colorIndex !== null);
     const failureCondition = spotsFullAndSettled && beltFull && !this.hasBoardablePassenger();

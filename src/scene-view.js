@@ -1,5 +1,5 @@
 import { createPassengerEntryTurn, samplePassengerEntryTurn } from './passenger-entry-motion.js';
-import { isDragonAccelerationLocked, isDragonModeEnabled, resolveDragonEntrance, resolveDragonTrack } from './dragon-mode.js';
+import { isDragonAccelerationLocked, isDragonModeEnabled, resolveDragonEntrance, resolveDragonTrack, usesLegacyDragonQueue } from './dragon-mode.js';
 import { BOARDING_CONTACT_ENTRY_FRACTION, BOARDING_CONTACT_HIDE_FRAMES, getBoardingContactProgress, getBoardingPassengerOrder, getBoardingRowTiming } from './passenger-boarding-motion.js';
 import * as THREE from 'three';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
@@ -614,7 +614,7 @@ function getSelectedConveyorLayout() {
 
 function isSuperBoostEnabled() {
   return Number(SCENE_TUNING.superBoost?.enabled) === 1
-    && !isDragonAccelerationLocked(SCENE_TUNING, getSelectedConveyorId());
+    && !isDragonAccelerationLocked(SCENE_TUNING);
 }
 
 function getSelectedSpatialConveyor() {
@@ -2366,7 +2366,7 @@ export class SceneView {
       const points = getSpatialConveyorWorldPoints(spatialPackage, SCENE_TUNING.spatialConveyor);
       const capacity = getSpatialRuntimeCapacity(spatialPackage);
       const trackId = `spatial:${spatialPackage.id}`;
-      const dragon = isDragonModeEnabled(SCENE_TUNING, trackId);
+      const dragon = isDragonModeEnabled(SCENE_TUNING);
       this.activeSpatialConveyor = spatialPackage;
       this.activeConveyorLayout = {
         id: trackId,
@@ -2431,7 +2431,7 @@ export class SceneView {
     this.spatialCurveLookup = null;
     const matrix = createPlayableTrackMatrix(THREE, tuning ?? {}, layout);
     const beltPoints = mapPlayableTrackPoints(THREE, layout.points3D ?? layout.splinePoints, matrix);
-    const dragon = isDragonModeEnabled(SCENE_TUNING, layout.id);
+    const dragon = isDragonModeEnabled(SCENE_TUNING);
     this.curve = dragon ? makeOpenCurve(beltPoints) : makeClosedConveyorCurve(beltPoints, layout.splineType);
     // The level, not the spline, sets how many slots are useful: see
     // resolvePlayableTrackBoarding's note on the unfillable-belt trap.
@@ -6479,8 +6479,8 @@ export class SceneView {
       // track's own tuning carries this; the prefab loops leave it at 1.
       initialFillSpeedMultiplier: Math.max(1, Number(layout.initialFillSpeedMultiplier) || 1),
       tailQueue: layout.dragon
-        ? { ...layout.defaults, ...SCENE_TUNING.dragonMode, enabled: 1, percentUnit: 'percent' }
-        : null,
+        ? { ...SCENE_TUNING.dragonMode, dragon: true, percentUnit: 'percent' }
+        : usesLegacyDragonQueue(SCENE_TUNING, layout) ? layout.defaults : null,
       directEntrance: Boolean(layout.directEntrance),
       initiallyFull: layout.kind === 'spatial' && Boolean(SCENE_TUNING.spatialConveyor?.startFilled)
     };

@@ -6,7 +6,7 @@ import { gunzipSync } from 'node:zlib';
 import * as THREE from 'three';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { BusLoopGame } from '../src/game-model.js';
-import { isDragonAccelerationLocked, isDragonModeEnabled } from '../src/dragon-mode.js';
+import { isDragonAccelerationLocked, isDragonModeEnabled, usesLegacyDragonQueue } from '../src/dragon-mode.js';
 import { getReachableStageArt } from '../src/playable-inline-assets.js';
 import { ACTIVE_LEVEL } from '../src/generated-active-level.js';
 import { COLORS, LEVEL_1, setActiveLevel } from '../src/level-data.js';
@@ -1028,15 +1028,18 @@ test('side queue passengers keep Unity entering-belt motion metadata', () => {
 test('dragon toggle preserves legacy Footage11 and exports the active track art', () => {
   const tuning = { ...SCENE_TUNING, conveyorLayout: { selected: 'dualQueue2' } };
   assert.equal(isDragonModeEnabled(tuning), false);
-  assert.equal(isDragonModeEnabled(tuning, 'footage11'), true);
-  assert.equal(isDragonAccelerationLocked(tuning, 'footage11'), true);
+  const footage11 = CONVEYOR_LAYOUTS.footage11;
+  assert.equal(usesLegacyDragonQueue(tuning, footage11), true);
+  assert.equal(isDragonAccelerationLocked(tuning), false);
   tuning.dragonMode = { ...tuning.dragonMode, enabled: 1 };
   assert.deepEqual(getReachableStageArt(tuning, [{ scene: { conveyorLayout: 'footage10' } }]).conveyorLayouts, ['footage11']);
   tuning.conveyorLayout.selected = 'spatial:ConveyorBeltShape';
   assert.deepEqual(getReachableStageArt(tuning).conveyorLayouts, ['spatial:ConveyorBeltShape']);
   assert.equal(isDragonAccelerationLocked(tuning), true);
   tuning.dragonMode.enabled = 0;
-  assert.equal(isDragonModeEnabled(tuning, 'footage11'), false);
+  assert.equal(isDragonModeEnabled(tuning), false);
+  assert.equal(usesLegacyDragonQueue(tuning, footage11), false);
+  assert.equal(isDragonAccelerationLocked(tuning), false);
   assert.deepEqual(getReachableStageArt(tuning).conveyorLayouts, ['spatial:ConveyorBeltShape']);
 });
 
@@ -1047,7 +1050,7 @@ function createDragonGame(colors, settings = {}) {
     capacity: 10,
     resetSlots: true,
     tailQueue: {
-      percentUnit: 'percent', initialHeadPercent: 60, rowSpacing: 0.2,
+      dragon: true, percentUnit: 'percent', initialHeadPercent: 60, rowSpacing: 0.2,
       passengerSpeed: 0.25, retreatSpeed: 1, warningStartPercent: 1, ...settings
     }
   });
