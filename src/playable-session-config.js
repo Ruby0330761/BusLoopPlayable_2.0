@@ -9,6 +9,8 @@
 // scripts/generate-active-level.mjs, so a playable can be assembled by editing
 // JSON instead of clicking through editor controls.
 
+import { UNITY_LOOP_LAYOUTS } from './unity-loop-layouts.js';
+
 export const PLAYABLE_SESSION_FORMAT = 'bus-loop-playable-session-v1';
 
 export function createEditorExportSession(tuning) {
@@ -70,6 +72,7 @@ const MAX_CHOICE_OPTIONS = 6;
 // declares GameSceneDualQueue2 renders on whatever belt the global tuning
 // happens to hold.
 const CONVEYOR_LAYOUT_IDS = new Set([
+  ...Object.keys(UNITY_LOOP_LAYOUTS),
   'dualQueue2',
   'dualQueue3',
   'dualQueue5',

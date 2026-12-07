@@ -960,6 +960,8 @@ test('applying export tuning rewrites only tuning data and leaves runtime helper
       await readFile(new URL('../src/scene-layout.js', import.meta.url)));
     await writeFile(path.join(root, 'src', 'vehicle-effect-assets.js'),
       await readFile(new URL('../src/vehicle-effect-assets.js', import.meta.url)));
+    await writeFile(path.join(root, 'src', 'unity-loop-layouts.js'),
+      await readFile(new URL('../src/unity-loop-layouts.js', import.meta.url)));
     await writeFile(path.join(root, 'scripts', 'apply-scene-tuning.mjs'), applyScript, 'utf8');
     await writeFile(path.join(root, 'artifacts', 'scene-tuning.json'), '{ "level": { "selected": "level9" } }\n', 'utf8');
 

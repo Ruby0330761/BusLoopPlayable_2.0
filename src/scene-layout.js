@@ -202,6 +202,22 @@ export function calculateAutoCameraFit({
   };
 }
 
+// Unity snapshot paths are normalised within the actual sprite rect. Moving or
+// resizing the image therefore keeps the passenger lane on the road. Saved
+// curve nudges remain relative to each layout's previous defaults.
+export function mapArtworkPath(points, art, tuning = {}, baseline = {}, anchorMode = 'center') {
+  const mapped = points.map(([u, v]) => ({
+    x: art.x + (u - 0.5) * art.width,
+    z: art.z - (v - 0.5) * art.depth
+  }));
+  return transformCurveCoordinates(mapped, {
+    offsetX: (tuning.offsetX ?? 0) - (baseline.offsetX ?? 0),
+    offsetZ: (tuning.offsetZ ?? 0) - (baseline.offsetZ ?? 0),
+    scaleX: (tuning.scaleX ?? 1) / (baseline.scaleX || 1),
+    scaleZ: (tuning.scaleZ ?? 1) / (baseline.scaleZ || 1)
+  }, anchorMode);
+}
+
 export function transformCurveCoordinates(points, tuning = {}, anchorMode = 'center') {
   if (!points.length) return [];
   const offsetX = Number(tuning.offsetX) || 0;

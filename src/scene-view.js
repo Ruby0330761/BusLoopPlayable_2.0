@@ -1,4 +1,5 @@
 import { createPassengerEntryTurn, samplePassengerEntryTurn } from './passenger-entry-motion.js';
+import { attachConveyorShadowClip, syncConveyorShadowClip } from './conveyor-shadow-clip.js';
 import { isDragonAccelerationLocked, isDragonModeEnabled, resolveDragonEntrance, resolveDragonTrack, usesLegacyDragonQueue } from './dragon-mode.js';
 import { BOARDING_CONTACT_ENTRY_FRACTION, BOARDING_CONTACT_HIDE_FRAMES, getBoardingContactProgress, getBoardingPassengerOrder, getBoardingRowTiming } from './passenger-boarding-motion.js';
 import * as THREE from 'three';
@@ -59,6 +60,7 @@ import {
   calculatePerspectiveDistance,
   createSceneBounds,
   evaluateDreamteckClosedBSpline,
+  mapArtworkPath,
   extendSceneBounds,
   resolveCameraFit,
   resolveResponsiveCropFit,
@@ -2406,16 +2408,19 @@ export class SceneView {
     this.activeSpatialConveyor = null;
     this.spatialCurveLookup = null;
     this.activeConveyorLayout = layout;
+    const artworkPoints = (points, curve, baseline, anchor) => mapArtworkPath(
+      points, tuning.art, curve, baseline, anchor
+    ).map(point => new THREE.Vector3(point.x, SCENE_TUNING.path.groundY, point.z));
     this.curve = makeClosedConveyorCurve(
-      makeTunedCurvePoints(layout.splinePoints, curveTuning, 'center'),
+      layout.artworkPaths
+        ? artworkPoints(layout.artworkPaths.conveyor, curveTuning, layout.defaultTuning.curve, 'center')
+        : makeTunedCurvePoints(layout.splinePoints, curveTuning, 'center'),
       layout.splineType
     );
     this.fullQueueCurves = layout.queuePaths.map((path, index) => (
-      makeOpenCurve(makeTunedCurvePoints(
-        path,
-        tuneConveyorCurve(tuning.queueCurves[index]),
-        'entry'
-      ))
+      makeOpenCurve(layout.artworkPaths
+        ? artworkPoints(layout.artworkPaths.queues[index], tuning.queueCurves[index], layout.defaultTuning.queueCurves[index], 'entry')
+        : makeTunedCurvePoints(path, tuneConveyorCurve(tuning.queueCurves[index]), 'entry'))
     ));
     this.entryPercents = this.calculateConveyorEntryPercents();
     this.updateQueueCurvesForCamera();
@@ -3677,6 +3682,7 @@ export class SceneView {
         depthWrite: false,
         side: THREE.DoubleSide
       });
+      this.conveyorShadowClip = attachConveyorShadowClip(this.shadowMaterial);
       this.vehicleShadowMaterials = {
         4: new THREE.MeshBasicMaterial({ map: carShadowTexture, color: SCENE_TUNING.vehicleShadows.color ?? 0xffffff, transparent: true, opacity: SCENE_TUNING.vehicleShadows.opacity, depthWrite: false, side: THREE.DoubleSide }),
         6: new THREE.MeshBasicMaterial({ map: vanShadowTexture, color: SCENE_TUNING.vehicleShadows.color ?? 0xffffff, transparent: true, opacity: SCENE_TUNING.vehicleShadows.opacity, depthWrite: false, side: THREE.DoubleSide }),
@@ -7317,6 +7323,7 @@ export class SceneView {
 
   render() {
     this.updateVehicleEntrance();
+    syncConveyorShadowClip(this.conveyorShadowClip, this.loopPlane, this.camera);
     this.syncVehicleShadowBatch();
     this.syncPassengerShadowBatch();
     this.renderer.render(this.scene, this.camera);

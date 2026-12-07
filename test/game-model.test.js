@@ -770,7 +770,7 @@ test('Unity conveyor layout catalog includes all requested prefab shapes and ass
   // (footage8/9/10/11) join the same registry from
   // src/playable-track-layouts.js, so compare the prefab subset explicitly
   // rather than the whole key list.
-  const prefabLayoutIds = CONVEYOR_LAYOUT_IDS.filter((id) => !id.startsWith('footage'));
+  const prefabLayoutIds = CONVEYOR_LAYOUT_IDS.filter((id) => !id.startsWith('footage') && !id.startsWith('loop'));
   assert.deepEqual(
     prefabLayoutIds,
     ['dualQueue2', 'dualQueue3', 'dualQueue5', 'dualQueue10', 'starLoop', 'heartLoop', 'catLoop', 'moonLoop',
@@ -810,7 +810,8 @@ test('Unity conveyor layout catalog includes all requested prefab shapes and ass
   // (test/playable-track-import.test.js) asserts their geometry and assets.
   for (const [id, layout] of Object.entries(CONVEYOR_LAYOUTS)) {
     if (id.startsWith('footage')) continue;
-    assert.equal(layout.splineType, 'bSpline');
+    if (id.startsWith('loop')) continue; // Resolved 2026-12-07 imports have their own geometry suite.
+    assert.equal(layout.splineType, id === 'dualQueue5' ? 'catmullRom' : 'bSpline');
     if (id === 'starLoop') {
       assert.equal(layout.splinePoints.length, 20);
       assert.deepEqual(layout.queuePaths.map((path) => path.length), [10, 10]);
@@ -891,10 +892,10 @@ test('scene view creates the closed conveyor curve from the authored spline type
 test('multi-conveyor editor, renderer, and main-thread handoff stay wired', () => {
   const editorSource = readFileSync(join('src', 'scene-editor.js'), 'utf8');
   assert.match(editorSource, /conveyorLayout\.selected/);
-  assert.match(editorSource, /dualQueue2/);
-  assert.match(editorSource, /dualQueue3/);
-  assert.match(editorSource, /dualQueue5/);
-  assert.match(editorSource, /dualQueue10/);
+  assert.match(editorSource, /Object\.values\(UNITY_LOOP_LAYOUTS\)/);
+  for (const id of ['dualQueue2', 'dualQueue3', 'dualQueue5', 'dualQueue10']) {
+    assert.ok(CONVEYOR_LAYOUTS[id].artworkPaths);
+  }
   assert.match(editorSource, /conveyorLayouts\.\$\{layoutId\}/);
   assert.match(editorSource, /updateConveyorLayoutVisibility/);
 
@@ -1920,10 +1921,8 @@ test('editor sizing, source background ratio, and passenger shadow anchor stay w
   assert.match(editorSource, /setTuning\(next, \{ path \}\)/);
   assert.match(editorSource, /color\?\.addEventListener\('change'/);
   assert.match(editorSource, /conveyorLayout\.selected/);
-  assert.match(editorSource, /dualQueue2/);
-  assert.match(editorSource, /dualQueue3/);
-  assert.match(editorSource, /dualQueue5/);
-  assert.match(editorSource, /dualQueue10/);
+  assert.match(editorSource, /Object\.values\(UNITY_LOOP_LAYOUTS\)/);
+  assert.match(editorSource, /UNITY_LOOP_LAYOUTS/);
   assert.match(editorSource, /conveyorLayouts\.\$\{layoutId\}/);
   assert.match(editorSource, /updateConveyorLayoutVisibility/);
   assert.match(editorSource, /passengerShadows\.conveyor\.scaleX/);

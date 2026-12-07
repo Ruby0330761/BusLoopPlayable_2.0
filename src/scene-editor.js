@@ -1,4 +1,5 @@
 import { getLevelDefinition, LEVEL_OPTIONS } from './level-catalog.js';
+import { UNITY_LOOP_LAYOUTS } from './unity-loop-layouts.js';
 import { isDragonModeEnabled, resolveDragonTrack } from './dragon-mode.js';
 import { importSpatialConveyorJson } from './spatial-conveyor-json-import.js';
 import {
@@ -58,10 +59,7 @@ const LEVEL_SORT_MODES = Object.freeze(['number', 'name', 'created']);
 const SPEED_TOGGLE_STYLE_OPTIONS = SPEED_TOGGLE_STYLES.map((style) => [style.value, style.label]);
 
 const CONVEYOR_LAYOUT_OPTIONS = [
-  ['dualQueue2', 'GameSceneDualQueue2'],
-  ['dualQueue3', 'GameSceneDualQueue3'],
-  ['dualQueue5', 'GameSceneDualQueue5'],
-  ['dualQueue10', 'GameSceneDualQueue10'],
+  ...Object.values(UNITY_LOOP_LAYOUTS).map(layout => [layout.id, layout.label]),
   ['starLoop', '星形跑道 StarLoop'],
   ['heartLoop', '爱心跑道 HeartLoop'],
   ['catLoop', '猫咪跑道 CatLoop'],

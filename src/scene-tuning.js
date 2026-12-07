@@ -1,5 +1,6 @@
 import { DEPARTURE_STAR_DEFAULTS, DEPARTURE_TRAIL_DEFAULTS, SMOKE_TRAIL_DEFAULTS } from './vehicle-effect-assets.js';
 import { DEFAULT_SPEED_TOGGLE_BOUNDS } from './speed-toggle.js';
+import { UNITY_LOOP_LAYOUTS } from './unity-loop-layouts.js';
 export const SCENE_TUNING = {
   "iq": {
     "enabled": 0,
@@ -1220,3 +1221,7 @@ export const SCENE_TUNING = {
     "opacity": 0.55
   }
 };
+
+for (const layout of Object.values(UNITY_LOOP_LAYOUTS)) {
+  SCENE_TUNING.conveyorLayouts[layout.id] ??= structuredClone(layout.defaultTuning);
+}

@@ -1,8 +1,10 @@
-// Generated from Unity prefab overrides by scripts/extract-unity-conveyor-layouts.mjs.
+// Legacy Unity catalog retained for saved selections and special shapes.
+// Current sprite-relative imports come from scripts/import-unity-loop-layouts.mjs.
 // The 3D/sprite tracks (footage8/9/10/11) are imported separately from shipped
 // playables by scripts/import-playable-footage-tracks.mjs and merged below, so
 // re-running the Unity extractor never drops them.
 import { PLAYABLE_TRACK_LAYOUTS } from './playable-track-layouts.js';
+import { UNITY_LOOP_LAYOUTS } from './unity-loop-layouts.js';
 
 const deepFreeze = (value) => {
   if (!value || typeof value !== 'object' || Object.isFrozen(value)) return value;
@@ -11,7 +13,7 @@ const deepFreeze = (value) => {
   return value;
 };
 
-export const CONVEYOR_LAYOUTS = deepFreeze({
+const LEGACY_CONVEYOR_LAYOUTS = {
   ...Object.fromEntries(PLAYABLE_TRACK_LAYOUTS.map((layout) => [layout.id, layout])),
   "dualQueue2": {
     "id": "dualQueue2",
@@ -2023,6 +2025,19 @@ export const CONVEYOR_LAYOUTS = deepFreeze({
       }
     }
   }
+};
+
+export const CONVEYOR_LAYOUTS = deepFreeze({
+  ...LEGACY_CONVEYOR_LAYOUTS,
+  ...Object.fromEntries(Object.entries(UNITY_LOOP_LAYOUTS).map(([id, layout]) => [id, {
+    ...layout,
+    // Keep old public coordinates for existing level payloads. The refreshed
+    // images render using resolved artworkPaths.
+    ...(LEGACY_CONVEYOR_LAYOUTS[id] ? {
+      splinePoints: LEGACY_CONVEYOR_LAYOUTS[id].splinePoints,
+      queuePaths: LEGACY_CONVEYOR_LAYOUTS[id].queuePaths
+    } : {})
+  }]))
 });
 
 export const CONVEYOR_LAYOUT_IDS = Object.freeze(Object.keys(CONVEYOR_LAYOUTS));
