@@ -5,12 +5,14 @@ import test from 'node:test';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
+import { PNG } from 'pngjs';
 import { CONVEYOR_LAYOUTS, getConveyorLayout } from '../src/conveyor-layouts.js';
 import { PLAYABLE_TRACK_LAYOUTS } from '../src/playable-track-layouts.js';
 import {
   createPlayableTrackMatrix,
   createPlayableTrackSurface,
   decodePlayableTrackContainer,
+  getFootage11DragonCenterline,
   mapPlayableTrackPoints,
   resolvePlayableTrackBoarding,
   usesAuthoredTrackTransform
@@ -72,6 +74,30 @@ test('the 3D tracks carry a real mesh container and the sprite track does not', 
   const sprite = readTrack('footage11');
   assert.equal(sprite.kind, 'sprite');
   assert.equal(sprite.splinePoints.length, sprite.points3D.length);
+});
+
+test('the Footage11 dragon centerline follows the road surface through the bends', () => {
+  const layout = readTrack('footage11');
+  const { sprite } = layout.assets;
+  const artwork = PNG.sync.read(fs.readFileSync(path.join(ROOT, 'public', layout.assets.loopScene)));
+  const points = getFootage11DragonCenterline(THREE, sprite);
+  const curve = new THREE.CatmullRomCurve3(points, false, 'catmullrom', 0.35);
+  const inverse = new THREE.Matrix4().fromArray(sprite.matrix).invert();
+  // Keep samples clear of the pit texture. Check road on both sides of the
+  // spline so grazing the painted curb cannot satisfy the assertion.
+  for (let index = 0; index < 99; index += 1) {
+    const progress = index / 100;
+    const local = curve.getPointAt(progress).applyMatrix4(inverse);
+    const tangent = curve.getTangentAt(progress).transformDirection(inverse);
+    for (const offset of [-24, 0, 24]) {
+      const x = Math.round(sprite.width / 2 + local.x * sprite.pixelsPerUnit - tangent.y * offset);
+      const y = Math.round(sprite.height / 2 - local.y * sprite.pixelsPerUnit - tangent.x * offset);
+      const pixel = (y * artwork.width + x) * 4;
+      const [red, , blue, alpha] = artwork.data.subarray(pixel, pixel + 4);
+      assert.ok(alpha > 240 && red >= 95 && red < 145 && blue > red,
+        `expected grey road at (${x}, ${y}), progress ${progress}`);
+    }
+  }
 });
 
 test('the container decoder rejects a foreign or truncated buffer', () => {

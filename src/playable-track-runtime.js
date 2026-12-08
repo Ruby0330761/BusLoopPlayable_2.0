@@ -209,6 +209,29 @@ export function resolvePlayableTrackBoarding(curveLength, tuning = {}, layout = 
   };
 }
 
+export function getFootage11DragonCenterline(THREE, sprite) {
+  // Measured between the inside edges of the curbs on the 2100 × 1300 matte.
+  // The last point is where the inner lane meets the pit artwork.
+  const pixels = [
+    [1558, 596], [1300, 596], [1040, 596], [800, 596], [686, 600],
+    [610, 616], [552, 650], [516, 702], [502, 770], [498, 870],
+    [502, 972], [524, 1046], [564, 1094], [620, 1126], [712, 1136],
+    [960, 1136], [1204, 1136], [1296, 1132], [1358, 1110], [1402, 1068],
+    [1426, 1016], [1436, 954], [1436, 886], [1424, 840], [1394, 808],
+    [1344, 788], [1278, 780], [1070, 780], [896, 782], [828, 786],
+    [780, 804], [750, 840], [744, 884], [758, 922], [796, 950],
+    [856, 962], [940, 962], [1030, 962]
+  ];
+  const { x, y, width, height, imageHeight, pixelsPerUnit, matrix } = sprite;
+  const top = imageHeight - y - height;
+  const spriteMatrix = new THREE.Matrix4().fromArray(matrix);
+  return pixels.map(([px, py]) => new THREE.Vector3(
+    (px - x - width / 2) / pixelsPerUnit,
+    (top + height / 2 - py) / pixelsPerUnit,
+    0
+  ).applyMatrix4(spriteMatrix));
+}
+
 // A sprite track's artwork is a supplied 2.5D matte: one flat quad carrying the
 // already-shaded track, split into four bands so the long straight run keeps
 // clean UVs. Unity's sprite rect is bottom-up, the quad is built in authored

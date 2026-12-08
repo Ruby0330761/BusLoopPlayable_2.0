@@ -143,6 +143,31 @@ test('visuals wait in idle, then each individual turns and runs at its assigned 
   assert.equal(entries[3].moving, false);
 });
 
+test('dragon boarding stays at track height until reaching the vehicle', () => {
+  const view = viewFixture();
+  view.activeConveyorLayout = { dragon: true, kind: 'sprite' };
+  view.sampleActiveCurve = (progress, point, tangent) => {
+    point.set(0, 1, progress);
+    tangent.set(0, 0, 1);
+  };
+  view.spawnBoardingGroup({ vehicleId: 1, spotIndex: 0, colorIndex: 0, progress: 0.6, startedAt: 0 });
+  const [entry] = view.boardingViews;
+  const car = new Group();
+  const body = new Mesh(new BoxGeometry(1, 1, 1));
+  car.add(body);
+  car.position.copy(entry.target);
+  car.userData.bodyMeshes = [body];
+  view.vehicleViews.set(1, car);
+  view.updateBoardingViews(entry.duration / 2);
+  assert.equal(entry.root.position.y, entry.start.y);
+  assert.equal(entry.contactStartedAt, undefined);
+  view.updateBoardingViews(entry.duration);
+  assert.equal(entry.root.position.y, entry.start.y);
+  assert.ok(Number.isFinite(entry.contactStartedAt));
+  view.updateBoardingViews(entry.duration + 1 / 60);
+  assert.ok(entry.root.position.y < entry.start.y && entry.root.position.y > entry.target.y);
+});
+
 test('a tuning change cannot desynchronize the current row from the model release time', () => {
   const previous = SCENE_TUNING.passengers.aboardInterval;
   try {

@@ -45,6 +45,7 @@ import {
   createPlayableTrackMatrix,
   createPlayableTrackSurface,
   decodePlayableTrackContainer,
+  getFootage11DragonCenterline,
   isThreeDimensionalTrackLayout,
   mapPlayableTrackPoints,
   resolvePlayableTrackBoarding,
@@ -2435,8 +2436,11 @@ export class SceneView {
     this.activeSpatialConveyor = null;
     this.spatialCurveLookup = null;
     const matrix = createPlayableTrackMatrix(THREE, tuning ?? {}, layout);
-    const beltPoints = mapPlayableTrackPoints(THREE, layout.points3D ?? layout.splinePoints, matrix);
     const dragon = isDragonModeEnabled(SCENE_TUNING);
+    const useSpriteCenterline = dragon && layout.id === 'footage11';
+    const beltPoints = useSpriteCenterline
+      ? getFootage11DragonCenterline(THREE, layout.assets.sprite).map((point) => point.applyMatrix4(matrix))
+      : mapPlayableTrackPoints(THREE, layout.points3D ?? layout.splinePoints, matrix);
     this.curve = dragon ? makeOpenCurve(beltPoints) : makeClosedConveyorCurve(beltPoints, layout.splineType);
     // The level, not the spline, sets how many slots are useful: see
     // resolvePlayableTrackBoarding's note on the unfillable-belt trap.
@@ -2465,9 +2469,14 @@ export class SceneView {
     // existence mid-belt.
     const laneVisible = (index) => this.isQueueLaneVisible(index, tuning);
     const visibleQueuePaths = (layout.queuePoints3D ?? []).filter((_, index) => laneVisible(index));
-    this.fullQueueCurves = visibleQueuePaths.map((path) => (
-      makeOpenCurve(mapPlayableTrackPoints(THREE, path, matrix))
-    ));
+    this.fullQueueCurves = visibleQueuePaths.map((path) => {
+      const points = mapPlayableTrackPoints(THREE, path, matrix);
+      if (useSpriteCenterline) {
+        const offset = beltPoints[0].clone().sub(points[0]);
+        for (const point of points) point.add(offset);
+      }
+      return makeOpenCurve(points);
+    });
     this.activeConveyorLayout.queueCapacities = (layout.queueCapacities ?? [])
       .filter((_, index) => laneVisible(index));
     this.entryPercents = dragon ? [0] : this.calculateConveyorEntryPercents();
@@ -6985,6 +6994,7 @@ export class SceneView {
         bodyBounds,
         start,
         target: target.clone(),
+        stayAboveTrack: !queueCurve && this.activeConveyorLayout?.dragon && this.activeConveyorLayout.kind === 'sprite',
         startedAt: event.startedAt,
         delay: rank * passengerInterval,
         runningYaw,
@@ -7047,6 +7057,10 @@ export class SceneView {
       // Easing out leaves many successive passengers lingering on top of the
       // car. Keep running until the third frame after touching the actual body.
       entry.root.position.lerpVectors(entry.start, entry.target, progress);
+      if (entry.stayAboveTrack) {
+        const landing = Math.min((entry.contactFrames ?? 0) / BOARDING_CONTACT_HIDE_FRAMES, 1);
+        entry.root.position.y = THREE.MathUtils.lerp(entry.start.y, entry.target.y, landing);
+      }
       if (vehicleGone && entry.contactVehiclePoint) {
         const car = this.vehicleViews.get(entry.vehicleId);
         if (car) {
@@ -7070,6 +7084,7 @@ export class SceneView {
           // A slow frame may have crossed deep into the car. Start the three
           // visible frames at the swept first-touch point rather than its centre.
           entry.root.position.lerpVectors(entry.start, entry.target, entry.contactProgress);
+          if (entry.stayAboveTrack) entry.root.position.y = entry.start.y;
           if (contact) entry.contactVehiclePoint = entry.root.position.clone().applyMatrix4(contact.fromLayout);
         }
       }
