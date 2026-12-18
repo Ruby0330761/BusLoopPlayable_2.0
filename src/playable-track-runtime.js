@@ -233,17 +233,13 @@ export function getFootage11DragonCenterline(THREE, sprite) {
 }
 
 // A sprite track's artwork is a supplied 2.5D matte: one flat quad carrying the
-// already-shaded track, split into four bands so the long straight run keeps
-// clean UVs. Unity's sprite rect is bottom-up, the quad is built in authored
+// already-shaded track. Unity's sprite rect is bottom-up, the quad is built in authored
 // space, then the captured sprite matrix places it.
-export function buildSpriteTrackQuad(THREE, sprite) {
+export function buildSpriteTrackQuad(THREE, sprite, { warpQ37Curb = false } = {}) {
   const {
     x = 0, y = 0, width = 1, height = 1,
     imageWidth = 1, imageHeight = 1, pixelsPerUnit = 100, matrix
   } = sprite ?? {};
-  // Band breaks measured on the shipped matte: the straight run at the top,
-  // then the three loop bands below it.
-  const bandSplit = [1180, 840, 1100];
   const positions = [];
   const uvs = [];
   const indices = [];
@@ -264,11 +260,16 @@ export function buildSpriteTrackQuad(THREE, sprite) {
     }
     indices.push(base, base + 2, base + 1, base + 1, base + 2, base + 3);
   };
-  const [splitA, splitB, splitC] = bandSplit;
-  pushQuad(x, top, x + width, splitA);
-  pushQuad(x, splitA, splitB, bottom);
-  pushQuad(splitB, splitA, splitC, bottom, 750, 820);
-  pushQuad(splitC, splitA, x + width, bottom);
+  if (warpQ37Curb) {
+    // The shipped Q37 matte remaps the curb beside the centre pit.
+    const [splitA, splitB, splitC] = [1180, 840, 1100];
+    pushQuad(x, top, x + width, splitA);
+    pushQuad(x, splitA, splitB, bottom);
+    pushQuad(splitB, splitA, splitC, bottom, 750, 820);
+    pushQuad(splitC, splitA, x + width, bottom);
+  } else {
+    pushQuad(x, top, x + width, bottom);
+  }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));

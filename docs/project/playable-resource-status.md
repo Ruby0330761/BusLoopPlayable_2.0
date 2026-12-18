@@ -1,5 +1,10 @@
 # Playable Resource Status
 
+## 2026-12-18 Footage12 / Footage13
+
+- C 形跑道使用预制体里启用的 `Loop_footage12.png` Sprite，按 Unity Sprite 矩形裁成无损 WebP。螺旋轨道使用 Unity 导出的 `Loop_footage13.FBX` 网格和材质引用的 `Loop_footage.png`，分别转为 CTK1 和无损 WebP。
+- 运行资源位于 `public/assets/unity/conveyors/tracks/`，按轨道选择加入试玩导出。
+
 ## PNG compression pass
 
 On 2026-09-08, 62 byte-unique TinyPNG results replaced 112 existing paths across `public`, generated `dist`, spatial-import support, and the explicitly listed artifacts. Dimensions, transparent-pixel behavior, and replacement hashes were verified before the temporary compressed files and ZIPs were removed. Five PNGs rejected by TinyPNG were losslessly re-encoded with pixel equality verified before compression. The requested police textures `Idle_boy_police.png`, `WarningLamp.png`, and `Police_Car.png` were not present at their listed paths and were not replaced.

@@ -752,6 +752,34 @@ export const SCENE_TUNING = {
       "initialHeadPercent": 42,
       "disableAcceleration": 1,
       "warningStartPercent": 52.2
+    },
+    "footage12": {
+      "positionX": 0,
+      "positionY": 0.07,
+      "positionZ": -2.15,
+      "scale": 1.75,
+      "rotationYDegrees": 0,
+      "rowSpacing": 0.2,
+      "speed": 0.8,
+      "initialFillSpeedMultiplier": 4,
+      "footClearance": 0.008,
+      "boardingPositionPercent": 68.34573,
+      "boardingWidthPercent": 17.39246,
+      "showBoardingZone": 0
+    },
+    "footage13": {
+      "positionX": 0,
+      "positionY": 0.13,
+      "positionZ": -2.5,
+      "scale": 1.13,
+      "rotationYDegrees": 0,
+      "rowSpacing": 0.16,
+      "speed": 0.8,
+      "initialFillSpeedMultiplier": 4,
+      "footClearance": 0.008,
+      "boardingPositionPercent": 69.01008,
+      "boardingWidthPercent": 13.15467,
+      "showBoardingZone": 0
     }
   },
   "conveyorCurve": {

@@ -2917,7 +2917,7 @@ export class SceneView {
     const textureUrls = { road: layout.assets.surface, shadow: layout.assets.shadow };
     const [roadTexture, shadowTexture] = await Promise.all([
       this.loadTrackTexture(textureUrls.road),
-      this.loadTrackTexture(textureUrls.shadow)
+      textureUrls.shadow ? this.loadTrackTexture(textureUrls.shadow) : null
     ]);
     if (this.activeThreeDimensionalTrackId !== layout.id) return;
 
@@ -2945,7 +2945,10 @@ export class SceneView {
       view.renderOrder = mesh.shadow ? -1 : 0;
       this.threeDimensionalTrackRoot.add(view);
       if (!mesh.shadow) {
-        this.threeDimensionalTrackSurface = createPlayableTrackSurface(mesh, { cellSize: 0.15 });
+        this.threeDimensionalTrackSurface = createPlayableTrackSurface(mesh, {
+          cellSize: 0.15,
+          roadOnly: !layout.sampleFullSurface
+        });
       }
     }
   }
@@ -2969,7 +2972,7 @@ export class SceneView {
     if (this.activeThreeDimensionalTrackId !== layout.id) return;
 
     const art = new THREE.Mesh(
-      buildSpriteTrackQuad(THREE, layout.assets.sprite),
+      buildSpriteTrackQuad(THREE, layout.assets.sprite, { warpQ37Curb: layout.id === 'footage11' }),
       new THREE.MeshBasicMaterial({
         map: loopTexture,
         transparent: true,
@@ -2981,6 +2984,8 @@ export class SceneView {
     art.name = `${layout.id} sprite`;
     art.renderOrder = -5;
     this.threeDimensionalTrackRoot.add(art);
+
+    if (layout.id !== 'footage11') return;
 
     if (pitTexture) {
       // The supplied matte already paints the pit's rocky rim and its interior
@@ -3099,7 +3104,7 @@ export class SceneView {
       if (key !== null) cache.set(key, 0);
       return 0;
     }
-    const footClearance = Number(this.activeConveyorLayout?.defaults?.footClearance) || 0.008;
+    const footClearance = Number(getSelectedConveyorTuning().footClearance ?? 0.008);
     local.y = height;
     const offset = local.applyMatrix4(matrix).y + footClearance - point.y;
     if (key !== null) cache.set(key, offset);

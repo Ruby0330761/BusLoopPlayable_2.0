@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { PNG } from 'pngjs';
 import { CONVEYOR_LAYOUTS, getConveyorLayout } from '../src/conveyor-layouts.js';
 import { PLAYABLE_TRACK_LAYOUTS } from '../src/playable-track-layouts.js';
+import { evaluateDreamteckClosedBSpline } from '../src/scene-layout.js';
 import {
   createPlayableTrackMatrix,
   createPlayableTrackSurface,
@@ -21,7 +22,8 @@ import { PLAYABLE_TRACK_RESOURCES } from '../src/mechanism-resources.js';
 import { SCENE_TUNING } from '../src/scene-tuning.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const TRACK_IDS = ['footage8', 'footage9', 'footage10', 'footage11'];
+const SHIPPED_TRACK_IDS = ['footage8', 'footage9', 'footage10', 'footage11'];
+const TRACK_IDS = [...SHIPPED_TRACK_IDS, 'footage12', 'footage13'];
 
 function readTrack(id) {
   const layout = PLAYABLE_TRACK_LAYOUTS.find((entry) => entry.id === id);
@@ -383,23 +385,38 @@ test('the initial fill can finish even when the queues cannot fill the belt', ()
 test('each imported track declares exactly the assets it renders', () => {
   for (const id of TRACK_IDS) {
     const layout = readTrack(id);
-    // A model track needs its mesh, shared surface texture and its own shadow
-    // decal; a sprite track needs its matte and the gameplay detail texture.
     const declared = PLAYABLE_TRACK_RESOURCES[id];
-    assert.ok(declared.length >= 2, `${id} must declare its assets`);
-    const files = declared.map((asset) => asset.split('/').pop());
-    if (layout.kind === 'model') {
-      assert.ok(files.includes(`${id}.ctk`), `${id} must ship its mesh container`);
-      assert.ok(files.includes(`${id}_shadow.png`), `${id} must ship its shadow decal`);
-    } else {
-      assert.ok(files.includes('footage11_loop.png'), `${id} must ship its matte`);
-    }
+    const rendered = Object.values(layout.assets).filter(asset => typeof asset === 'string');
+    assert.deepEqual(declared, rendered, `${id} must declare every rendered asset`);
     for (const asset of declared) {
       assert.ok(asset.startsWith('/assets/unity/conveyors/tracks/'), `${asset} is outside the track folder`);
       const filePath = path.join(ROOT, 'public', asset.replace(/^\//u, ''));
       assert.ok(fs.existsSync(filePath), `${asset} is declared but missing`);
       assert.ok(fs.statSync(filePath).size > 100, `${asset} is a placeholder`);
     }
+  }
+});
+
+test('Unity Footage12 and Footage13 preserve queue counts and boarding windows', () => {
+  for (const [id, queues] of [['footage12', [24, 24]], ['footage13', [18]]]) {
+    const layout = readTrack(id);
+    assert.deepEqual(layout.queueCapacities, queues);
+    assert.equal(layout.queuePoints3D.length, queues.length);
+    const boarding = resolvePlayableTrackBoarding(15, SCENE_TUNING.playableTracks[id], layout);
+    assert.ok(Math.abs(boarding.exitStart - layout.exitStart) < 1e-6);
+    assert.ok(Math.abs(boarding.exitEnd - layout.exitEnd) < 1e-6);
+  }
+});
+
+test('the Footage13 centreline stays on its FBX road surface', () => {
+  const layout = readTrack('footage13');
+  const [mesh] = decodePlayableTrackContainer(readContainerBytes(layout.id));
+  const surface = createPlayableTrackSurface(mesh, { roadOnly: !layout.sampleFullSurface });
+  const controls = layout.points3D.map(([x, y, z]) => ({ x, y, z }));
+  for (let index = 0; index < controls.length * 4; index += 1) {
+    const { x, y, z } = evaluateDreamteckClosedBSpline(controls, index / (controls.length * 4));
+    const height = surface.heightAt(x, z, { referenceY: y });
+    assert.ok(height != null && Math.abs(height - y) < 0.1, `centreline at (${x}, ${z}) leaves the road`);
   }
 });
 
@@ -417,7 +434,7 @@ test('the generated defaults and the editor tuning block agree', () => {
   // The catalog entry and SCENE_TUNING are two copies of the same numbers, and
   // they drifted once: the catalog held the playable's active value while the
   // tuning block still had an inactive preset's. Keep them locked together.
-  for (const id of TRACK_IDS) {
+  for (const id of SHIPPED_TRACK_IDS) {
     const layout = readTrack(id);
     const tuning = SCENE_TUNING.playableTracks[id];
     for (const key of ['rowSpacing', 'boardingPositionPercent', 'boardingWidthPercent', 'scale', 'positionX', 'positionY', 'positionZ']) {

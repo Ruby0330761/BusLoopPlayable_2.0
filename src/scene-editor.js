@@ -71,6 +71,8 @@ const CONVEYOR_LAYOUT_OPTIONS = [
   ['footage9', '立体轨道 Footage9（双入口）'],
   ['footage10', '立体轨道 Footage10（双入口）'],
   ['footage11', 'Q37 平面轨道 Footage11（单入口）'],
+  ['footage12', 'C形跑道 Footage12（双入口）'],
+  ['footage13', '螺旋轨道 Footage13（单入口）'],
 ];
 
 // Tracks imported from shipped playables are tuned through a flat per-track
@@ -80,7 +82,9 @@ const PLAYABLE_TRACK_DEFINITIONS = [
   ['footage8', '立体轨道 Footage8', { roadJoin: true }],
   ['footage9', '立体轨道 Footage9', { roadJoin: true }],
   ['footage10', '立体轨道 Footage10', { roadJoin: false }],
-  ['footage11', 'Q37 平面轨道 Footage11', { roadJoin: false, leftQueue: true }]
+  ['footage11', 'Q37 平面轨道 Footage11', { roadJoin: false, leftQueue: true }],
+  ['footage12', 'C形跑道 Footage12', { roadJoin: false }],
+  ['footage13', '螺旋轨道 Footage13', { roadJoin: false }]
 ];
 
 function makePlayableTrackGroups(layoutId, label, { roadJoin, leftQueue }) {

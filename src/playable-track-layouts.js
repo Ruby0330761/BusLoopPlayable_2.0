@@ -2,6 +2,8 @@
 // 3D (\u7ACB\u4F53) and sprite tracks recovered from shipped Bus Loop playables.
 // The geometry itself lives in public/assets/unity/conveyors/tracks/ as CTK1.
 
+import { UNITY_FOOTAGE_LAYOUTS } from './unity-footage-layouts.js';
+
 export const PLAYABLE_TRACK_LAYOUTS = Object.freeze([
   {
     "id": "footage8",
@@ -1542,7 +1544,8 @@ export const PLAYABLE_TRACK_LAYOUTS = Object.freeze([
         ]
       }
     }
-  }
+  },
+  ...UNITY_FOOTAGE_LAYOUTS
 ]);
 
-export const PLAYABLE_TRACK_LAYOUT_IDS = Object.freeze(Object.keys(PLAYABLE_TRACK_LAYOUTS));
+export const PLAYABLE_TRACK_LAYOUT_IDS = Object.freeze(PLAYABLE_TRACK_LAYOUTS.map(layout => layout.id));

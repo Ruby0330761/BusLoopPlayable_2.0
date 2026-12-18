@@ -1,5 +1,9 @@
 # Progress
 
+## 2026-12-18 - Unity C 形跑道和螺旋轨道
+
+- 导入 Footage12 双入口和 Footage13 单入口，接入编辑器轨道列表、调参、多关卡配置和导出素材筛选。51 项定向测试通过，本地编辑器和生产构建通过。浏览器确认轨道加载、乘客流动及刷新恢复，版本 `20261218-1554`。
+
 ## 2026-09-11 - Opening and idle hand hint complete
 
 - Disabled the Level 36 opening mask and added an immediate hand hint that hides on interaction and reappears after five idle seconds.

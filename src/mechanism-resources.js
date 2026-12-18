@@ -67,6 +67,13 @@ export const PLAYABLE_TRACK_RESOURCES = Object.freeze({
   footage11: Object.freeze([
     '/assets/unity/conveyors/tracks/footage11_loop.png',
     '/assets/unity/conveyors/tracks/footage11_pit.webp'
+  ]),
+  footage12: Object.freeze([
+    '/assets/unity/conveyors/tracks/footage12_loop.webp'
+  ]),
+  footage13: Object.freeze([
+    '/assets/unity/conveyors/tracks/footage13.ctk',
+    '/assets/unity/conveyors/tracks/footage13_surface.webp'
   ])
 });
 

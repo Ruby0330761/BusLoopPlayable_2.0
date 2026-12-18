@@ -10,6 +10,7 @@
 // JSON instead of clicking through editor controls.
 
 import { UNITY_LOOP_LAYOUTS } from './unity-loop-layouts.js';
+import { PLAYABLE_TRACK_LAYOUT_IDS } from './playable-track-layouts.js';
 
 export const PLAYABLE_SESSION_FORMAT = 'bus-loop-playable-session-v1';
 
@@ -84,10 +85,7 @@ const CONVEYOR_LAYOUT_IDS = new Set([
   'dualLoop5',
   'hexLoop',
   'crossLoop',
-  'footage8',
-  'footage9',
-  'footage10',
-  'footage11'
+  ...PLAYABLE_TRACK_LAYOUT_IDS
 ]);
 
 function requireObject(value, location) {
